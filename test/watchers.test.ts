@@ -13,7 +13,7 @@ import { LOCKED_KINDS, WATCHER_OFFER } from "../src/rules";
 
 const DAY = 86_400_000;
 const now = Date.parse("2026-11-15T02:00:00Z");
-const input = (over: Partial<WatcherOfferInput> = {}): WatcherOfferInput => ({ price: 40, watchers: 3, listedDays: 20, floor: null, sentBefore: 0, lastSentAt: null, priceMoving: false, now, ...over });
+const input = (over: Partial<WatcherOfferInput> = {}): WatcherOfferInput => ({ price: 40, watchers: 3, listedDays: 20, floor: null, sentBefore: 0, lastRejectedAt: null, priceMoving: false, now, ...over });
 
 describe("the offer to watchers", () => {
   it("is eBay's minimum and K's maximum, 5%, however often it's sent", () => {
@@ -21,12 +21,16 @@ describe("the offer to watchers", () => {
     for (const sentBefore of [0, 1, 9]) expect(watcherOffer(input({ sentBefore }))).toMatchObject({ percent: 5, offerPrice: 38 });
   });
 
-  it("needs watchers, a week listed, a settled price and two weeks since the last offer", () => {
-    expect(watcherOffer(input({ watchers: 0 }))).toHaveProperty("skip");
-    expect(watcherOffer(input({ listedDays: 3 }))).toHaveProperty("skip");
+  it("goes whenever eBay says so (K, 2026-11-30): no watchers, newly listed or just offered are all fine", () => {
+    expect(watcherOffer(input({ watchers: 0 }))).toMatchObject({ percent: 5, why: expect.stringMatching(/nobody is watching it now, but eBay counts someone as interested/) });
+    expect(watcherOffer(input({ listedDays: 3 }))).toMatchObject({ percent: 5 });
+    expect(watcherOffer(input({ sentBefore: 1 }))).toMatchObject({ percent: 5 });
+  });
+
+  it("waits for a price change, and for two weeks after K rejects one", () => {
     expect(watcherOffer(input({ priceMoving: true }))).toHaveProperty("skip");
-    expect(watcherOffer(input({ lastSentAt: now - 5 * DAY }))).toHaveProperty("skip");
-    expect(watcherOffer(input({ lastSentAt: now - 15 * DAY, sentBefore: 1 }))).toMatchObject({ percent: 5 });
+    expect(watcherOffer(input({ lastRejectedAt: now - 5 * DAY }))).toMatchObject({ skip: expect.stringMatching(/rejected/) });
+    expect(watcherOffer(input({ lastRejectedAt: now - 15 * DAY }))).toMatchObject({ percent: 5 });
   });
 
   it("never goes under K's floor", () => {
@@ -129,18 +133,19 @@ describe("applying them", () => {
     expect(writes()).toHaveLength(1);
   });
 
-  it("the nightly proposes one small offer per eligible watched listing, and not twice", async () => {
+  it("the nightly proposes one small offer per listing eBay says is eligible, watched or not, and not twice", async () => {
     await env.store.listings.writeSnapshot(now, [
       { item_id: "111", title: "Watched", price: 40, currency: "GBP", quantity_available: 1, watch_count: 2, start_time: new Date(now - 20 * DAY).toISOString() },
       { item_id: "222", title: "Watched, not eligible on eBay", price: 30, currency: "GBP", quantity_available: 1, watch_count: 1, start_time: new Date(now - 20 * DAY).toISOString() },
       { item_id: "333", title: "Nobody watching", price: 30, currency: "GBP", quantity_available: 1, watch_count: 0, start_time: new Date(now - 20 * DAY).toISOString() },
     ]);
     ebay = (_m, path) => (path.endsWith("/find_eligible_items") ? json({ eligibleItems: [{ listingId: "111" }, { listingId: "333" }] }) : json({}));
-    expect(await reviewWatcherOffers(env, now)).toMatch(/1 proposed/);
-    expect(await reviewWatcherOffers(env, now)).toMatch(/0 proposed/);
+    expect(await reviewWatcherOffers(env, now)).toMatch(/^2 eligible on eBay \(111, 333\), 2 proposed/);
+    expect(await reviewWatcherOffers(env, now)).toMatch(/0 proposed; skipped 111: one is waiting for you; 333: one is waiting for you/);
     const made = await env.store.proposals.listWhere([{ f: "kind", op: "=", v: "offer_to_watchers" }]);
-    expect(made).toHaveLength(1);
-    expect(JSON.parse(made[0].payload)).toMatchObject({ percent: 5, offerPrice: 38, watchers: 2 });
+    expect(made.map((p) => p.item_id).sort()).toEqual(["111", "333"]);
+    expect(JSON.parse(made.find((p) => p.item_id === "111")!.payload)).toMatchObject({ percent: 5, offerPrice: 38, watchers: 2 });
+    expect(JSON.parse(made.find((p) => p.item_id === "333")!.payload)).toMatchObject({ percent: 5, offerPrice: 28.5, watchers: 0 });
     expect(writes()).toHaveLength(0);
   });
 

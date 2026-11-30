@@ -105,7 +105,7 @@ function labelTitle(kind: string, a: any): string {
     case "promote":
       return a.action === "end" ? "End the promotion" : `Promote at ${a.rate}%`;
     case "offer_to_watchers":
-      return `Offer watchers ${a.percent}% off`;
+      return `Offer interested buyers ${a.percent}% off`;
     case "end_listing":
       return "End the listing";
     case "relist":

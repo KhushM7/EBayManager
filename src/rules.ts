@@ -37,9 +37,10 @@ export const COLLECTION_OFFERED_BY_DEFAULT = DEFAULT_SHIPPING === "ship_and_coll
  * Offers to watchers (K, 2026-11-15): a reminder to people who liked the item, not a price cut, so the discount
  * is as small as possible. eBay's own rules leave one choice inside K's 5% limit: its Negotiation API takes 5% off
  * or more, and an offer runs 2 days (its specification, read 2026-11-24, before any offer was sent). The write gate
- * refuses any other percentage. `cooldownDays` is the gap between offers on a listing.
+ * refuses any other percentage. Since 2026-11-30 an offer is proposed whenever eBay says a listing is eligible;
+ * `cooldownDays` is now only how long K's rejection of one holds the next back.
  */
-export const WATCHER_OFFER = { minPercent: 5, maxPercent: 5, cooldownDays: 14, minListedDays: 7, durationDays: 2 } as const;
+export const WATCHER_OFFER = { minPercent: 5, maxPercent: 5, cooldownDays: 14, durationDays: 2 } as const;
 
 /** Promoted Listings: the lowest and highest general ad rate the app may set, percent. The write gate refuses others. */
 export const PROMOTION_RATE = { min: 2, max: 4 } as const;

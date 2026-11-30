@@ -8,6 +8,8 @@ import { claudeAvailable, WATCHER_OFFER } from "./rules";
 // the same night:
 // - nobody sees it (hardly any views or search impressions, nobody watching): first a better title and item
 //   specifics; if that was done in the last month and it's still unseen, promotion;
+// - eBay says it can take an offer (K, 2026-11-30): the offer comes first, whenever eBay says so. It reaches the
+//   watchers and anyone else eBay counts as interested (a basket, an earlier watch), so it needs no watchers here;
 // - people watch it but don't buy: a small offer to the watchers; if one went out recently, the price;
 // - people see it but nobody watches: the price.
 // The nightly steps (listing review, price review, offers to watchers, promotion) each act only on listings whose
@@ -45,6 +47,8 @@ export interface LadderInput {
   watchers: number;
   /** When the latest label of each kind was filed for this listing (waiting, approved, applied or rejected). */
   last: { revise?: number; price?: number; offer_to_watchers?: number; promote?: number };
+  /** When K last rejected an offer for this listing: that holds offers back for the cooldown, eligible or not. */
+  offerRejectedAt?: number;
   /** Promoted now (the latest applied promotion label wasn't an "end"). */
   promoted: boolean;
   now: number;
@@ -57,6 +61,12 @@ export interface LadderStep {
 }
 
 export function ladderStep(i: LadderInput): LadderStep {
+  // eBay says it can take an offer: that's tonight's step (K, 2026-11-30), ahead of the first week and the weekly
+  // gap. eBay doesn't list a listing whose offer is still open, so this doesn't repeat itself.
+  if (i.can?.offer === true && !(i.offerRejectedAt != null && i.now - i.offerRejectedAt < WATCHER_OFFER.cooldownDays * DAY)) {
+    const who = i.watchers > 0 ? `${i.watchers} watching` : "nobody watching now, but eBay counts someone as interested";
+    return { rung: "offer", why: `eBay says it can take an offer (${who}): a small offer to the interested buyers.` };
+  }
   if (i.listedDays < 7) return { rung: "none", why: "Listed under a week: too soon to tell." };
   const latest = Math.max(0, ...Object.values(i.last).filter((x): x is number => x != null));
   if (latest && i.now - latest < LADDER_GAP_DAYS * DAY) return { rung: "wait", why: `A change for it was suggested in the last ${LADDER_GAP_DAYS} days: one step at a time.` };
@@ -151,11 +161,12 @@ export async function ladderFor(env: Env, now = Date.now(), checks?: LadderCheck
       const at = Math.max(0, ...mine.filter((p) => p.kind === k).map((p) => p.decided_at ?? p.created_at));
       if (at) last[k] = at;
     }
+    const offerRejectedAt = Math.max(0, ...mine.filter((p) => p.kind === "offer_to_watchers" && p.status === "rejected").map((p) => p.decided_at ?? p.created_at)) || undefined;
     const ads = mine.filter((p) => p.kind === "promote" && p.status === "applied").sort((a, b) => (b.decided_at ?? 0) - (a.decided_at ?? 0));
     const promoted = ads.length > 0 && JSON.parse(ads[0].payload).action !== "end";
     out.set(
       l.item_id,
-      ladderStep({ listedDays: Math.floor((now - Date.parse(l.first_start_time ?? l.start_time)) / DAY), views7d: l.views_7d, impressions7d: l.impressions_7d, watchers: l.watch_count ?? 0, last, promoted, now, can: can?.get(l.item_id) }),
+      ladderStep({ listedDays: Math.floor((now - Date.parse(l.first_start_time ?? l.start_time)) / DAY), views7d: l.views_7d, impressions7d: l.impressions_7d, watchers: l.watch_count ?? 0, last, offerRejectedAt, promoted, now, can: can?.get(l.item_id) }),
     );
   }
   return out;

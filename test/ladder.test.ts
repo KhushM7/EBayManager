@@ -28,6 +28,15 @@ describe("the sales ladder", () => {
     expect(ladderStep(input({ watchers: 3, last: { offer_to_watchers: now - 20 * DAY } })).rung).toBe("offer");
   });
 
+  it("eBay says it can take an offer: the offer, first, watched or not (K, 2026-11-30)", () => {
+    const can = { offer: true };
+    expect(ladderStep(input({ can }))).toMatchObject({ rung: "offer", why: expect.stringMatching(/nobody watching now, but eBay counts someone as interested/) });
+    expect(ladderStep(input({ can, listedDays: 2 })).rung).toBe("offer");
+    expect(ladderStep(input({ can, watchers: 2, last: { offer_to_watchers: now - 4 * DAY, price: now - 2 * DAY } })).rung).toBe("offer");
+    // K rejected one lately: the usual steps instead.
+    expect(ladderStep(input({ can, offerRejectedAt: now - 3 * DAY })).rung).toBe("price");
+  });
+
   it("seen but nobody watching: the price", () => {
     expect(ladderStep(input())).toMatchObject({ rung: "price" });
     expect(ladderStep(input()).why).toMatch(/Seen \(20 views in 7 days\) but nobody is watching/);

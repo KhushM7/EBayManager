@@ -176,7 +176,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
   let eligible: EligibleForOffers | null = null;
   await step(steps, "eligible_offers", async () => {
     eligible = await getEligibleForOffers(env);
-    return `${eligible.ids.length} eligible; eBay's reply: ${eligible.reply}`;
+    return `${eligible.ids.length} eligible${eligible.ids.length ? ` (${eligible.ids.join(", ")})` : ""}; eBay's reply: ${eligible.reply}`;
   });
   let promos: PromotionCheck | null = null;
   await step(steps, "promotion_check", async () => {

@@ -250,7 +250,7 @@ function ProposalCard({
                 )}
                 {p.kind === "offer_to_watchers" && (
                   <p class="text-sm text-muted">
-                    {a.percent}% off for {a.watchers} watching, open {a.durationDays} days, no counter-offers. Sent with: “{a.message}”
+                    {a.percent}% off to eBay's interested buyers ({a.watchers} watching), open {a.durationDays} days, no counter-offers. Sent with: “{a.message}”
                   </p>
                 )}
                 {p.kind === "policy" && a.proposed && (

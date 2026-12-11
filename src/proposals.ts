@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { titleLock } from "./ebay/trading";
+import { isQuestionOpen } from "./ebay/inbox";
 import { callFor, ebayWrite, WriteRefused } from "./ebay/write";
 import { log } from "./log";
 import { push } from "./notify";
@@ -235,6 +236,14 @@ export const DRY_RUN_AGREED = "Dry run: recorded as approved. Nothing was sent t
  */
 export const holdsListing = (env: Pick<Env, "WRITE_MODE">, p: { dry_run?: number | null }) => !(env.WRITE_MODE === "approval" && Boolean(p.dry_run));
 
+/** Closes a draft reply, once, because its question was answered outside the app (the eBay app or website). */
+export async function closeAnsweredReply(env: Env, p: { id: string; item_id: string | null }, now: number): Promise<boolean> {
+  if (!(await env.store.proposals.expire(p.id, now, "answered_on_ebay"))) return false;
+  await env.store.proposals.setOutcome(p.id, { result: "Answered on eBay, outside the app: nothing sent." });
+  await log(env, "info", "inbox.question_answered_elsewhere", { itemId: p.item_id ?? undefined, proposalId: p.id });
+  return true;
+}
+
 export async function decide(env: Env, id: string, decision: "approve" | "reject", actor: string | null = null): Promise<string> {
   const p = await getProposal(env, id);
   if (!p) return "Not found";
@@ -260,6 +269,16 @@ export async function decide(env: Env, id: string, decision: "approve" | "reject
     callFor(p);
   } catch (e) {
     return `Not approved yet: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  // Someone may have answered the question in the eBay app since the last poll: never send a second answer. A failed
+  // read doesn't hold the reply up (it sends, as before).
+  if (p.kind === "message") {
+    const parent = String(JSON.parse(p.payload).parentMessageId ?? "");
+    const open = parent ? await isQuestionOpen(env, parent).catch(async (err) => (await log(env, "warn", "inbox.question_check_failed", { itemId: p.item_id ?? undefined, proposalId: id, err }), true)) : true;
+    if (!open) {
+      await closeAnsweredReply(env, p, now);
+      return "Already answered on eBay: nothing sent.";
+    }
   }
   // An offer can arrive after a revision was proposed; eBay would then refuse a new title or description.
   if (p.kind === "revise" && p.item_id) {

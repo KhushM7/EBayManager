@@ -15,6 +15,7 @@ export type ReasonCode =
   | "label_filed"
   | "listing_sold"
   | "listing_ended"
+  | "answered_on_ebay"
   | "replaced_by_run"
   | "nothing_to_do"
   | "privacy_deletion"

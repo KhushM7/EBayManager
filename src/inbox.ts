@@ -1,9 +1,9 @@
 import type { Env } from "./env";
 import { completeOnce, MODELS } from "./claude";
-import { getActiveOffers, getItemOffers, getUnansweredQuestions, logCall, needsAnswer, newDiag, outcomeOf, type CallDiag, type Offer, type Question } from "./ebay/inbox";
+import { getActiveOffers, getItemOffers, getUnansweredQuestions, logCall, MAX_QUESTIONS, needsAnswer, newDiag, outcomeOf, type CallDiag, type Offer, type Question } from "./ebay/inbox";
 import { canMessage, getConversations } from "./ebay/messages";
 import { getItem } from "./ebay/trading";
-import { proposeAndNotify } from "./proposals";
+import { closeAnsweredReply, proposeAndNotify } from "./proposals";
 import { currentPricing } from "./pricing/engine";
 import { answerOffer } from "./pricing/offers";
 import { withStyle } from "./style";
@@ -124,6 +124,22 @@ async function handleQuestion(env: Env, q: Question) {
   );
   await env.store.messages.recordQuestion({ message_id: q.messageId, item_id: q.itemId, sender: q.sender, body: q.body, received_at: q.receivedAt, proposal_id: out.proposalId });
   await log(env, "info", "inbox.question_filed", { itemId: q.itemId, proposalId: out.proposalId, detail: body ? "drafted" : "no draft" });
+}
+
+/**
+ * A question eBay no longer lists as unanswered was answered somewhere else (someone replied in the eBay app), so
+ * its draft reply waiting in the Inbox closes rather than send a second answer. Messages written in the Messages
+ * tab (new_message) are K's own and left alone.
+ */
+async function closeAnsweredQuestions(env: Env, open: Set<string>, now: number) {
+  const waiting = await env.store.proposals.listWhere([
+    { f: "kind", op: "=", v: "message" },
+    { f: "status", op: "=", v: "pending" },
+  ]);
+  for (const p of waiting) {
+    const id = String(JSON.parse(p.payload).parentMessageId ?? "");
+    if (id && !open.has(id)) await closeAnsweredReply(env, p, now);
+  }
 }
 
 /** At or above the asking price. Both are what K receives: eBay adds the buyer's fee to each (src/buyerfee.ts). */
@@ -270,7 +286,7 @@ async function closeOffer(env: Env, o: { bestOfferId: string; itemId: string; pr
   const label = o.proposal_id ? await env.store.proposals.get(o.proposal_id) : null;
   const byApp = label?.status === "applied" || label?.status === "applying";
   await env.store.messages.saveOffer({ best_offer_id: o.bestOfferId, outcome, answered_by: byApp ? "app" : outcome === "accepted" || outcome === "declined" || outcome === "countered" ? "ebay" : null });
-  if (label?.status === "pending" && (await env.store.proposals.expire(label.id, now)))
+  if (label?.status === "pending" && (await env.store.proposals.expire(label.id, now, outcome === "expired" ? "lapsed" : "answered_on_ebay")))
     await env.store.proposals.setOutcome(label.id, { result: outcome === "expired" ? "The offer expired on eBay." : `Answered on eBay: ${outcome}.` });
   await log(env, "info", "inbox.offer_over", { itemId: o.itemId, proposalId: label?.id, detail: `${outcome}${byApp ? ", from the app" : ""}` });
 }
@@ -326,12 +342,16 @@ async function runPoll(env: Env): Promise<PollResult> {
   };
 
   const qd = newDiag("GetMemberMessages");
-  for (const q of (await call("questions", qd, () => getUnansweredQuestions(env, qd))) ?? [])
+  const unanswered = await call("questions", qd, () => getUnansweredQuestions(env, qd));
+  for (const q of unanswered ?? [])
     await each("questions", q.itemId, async () => {
       if (await env.store.messages.seenQuestion(q.messageId)) return;
       await handleQuestion(env, q);
       questions++;
     });
+  // Only a complete read can say a question is no longer waiting: a failed or capped one closes nothing.
+  if (unanswered && unanswered.length < MAX_QUESTIONS)
+    await each("questions", "", () => closeAnsweredQuestions(env, new Set(unanswered.map((q) => q.messageId)), started));
 
   // Offers: the whole account's active ones, then every offer on each listing in turn (and on listings that left
   // in the last 30 days), so one eBay doesn't call active, or one answered on eBay, is seen too.

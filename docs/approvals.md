@@ -58,6 +58,7 @@ pending ──┤
 - One pending price, revision or ad-rate proposal per item: a newer one supersedes the older, which becomes `expired`. Replies and offer responses never supersede each other, since each answers a different buyer.
 - A draft that can't become an eBay call yet (an empty reply, a kind not built) stays `pending` when K taps Approve, with the reason, so K can finish it.
 - K can edit pending replies and offer answers in the Inbox before approving.
+- A draft reply closes by itself when its question is answered outside the app (someone replied in the eBay app): each poll closes any whose question eBay no longer lists as unanswered, and approving one checks eBay first, so a buyer never gets a second answer (2026-12-11). An offer answered on eBay closes the same way.
 - An approved proposal is applied immediately by the write gate. If the gate refuses it because writes are paused, it stays `approved` and is applied when K resumes writes. In production read-only it is marked dry run and never applied.
 - Each proposal stores the old value, the new value, the reason, and any guardrail flags (for example "more than 10% change" or "below floor").
 
@@ -66,7 +67,7 @@ pending ──┤
 The Inbox has two tabs. **To decide** holds pending labels and open to-dos, with labels that are approved but held, being sent, or refused by eBay pinned at the top as *Not finished* (a refusal leaves after 14 days, or once the same change is suggested again). **History** holds everything else: closed labels, to-dos and the old bundle advice, each with one plain outcome. The Applied, Rejected, Refused and Expired tabs are gone; their links open History with the matching filter.
 
 - **Events** (`src/store/events.ts`): each change to a label, to-do or bundle advice also writes one `suggestion_event`, in the same partition and the same batch, never changed or deleted (an eBay account deletion removes that person's name from to-dos' words). They record filed, notified (a device took the push), seen (a card was on someone's screen), edited, approved, sending, applied, failed, rejected, expired, done, dismissed, resolved, reopened, and who and why.
-- **Why it closed** (`closed_reason`): ran out of time, replaced by a newer one (`superseded_by`), problem gone, listing sold, listing ended, replaced by a later run, buyer's account deleted, or not recorded (older rows).
+- **Why it closed** (`closed_reason`): ran out of time, replaced by a newer one (`superseded_by`), problem gone, listing sold, listing ended, answered on eBay outside the app, replaced by a later run, buyer's account deleted, or not recorded (older rows).
 - **To-dos that come back** start a new episode; the earlier one stays in History with its outcome and note.
 - **No buyer's words.** Labels' events carry ids and codes only. A to-do's words are kept only from runs that can't quote a buyer.
 - **Sold or ended listings:** the nightly closes their pending price, edit, ad, watcher-offer and end labels and their to-dos, saying which (`closeForEnded`). Replies stay.

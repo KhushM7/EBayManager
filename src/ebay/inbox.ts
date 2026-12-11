@@ -177,6 +177,8 @@ export const outcomeOf = (o: Offer, now = Date.now()): string | null => OVER[o.s
 export const needsAnswer = (o: Offer, now = Date.now()) => o.codeType !== "SellerCounterOffer" && outcomeOf(o, now) === null;
 
 const MAX_PAGES = 5;
+/** The most unanswered questions one read returns: a read that hits it may have left some out. */
+export const MAX_QUESTIONS = MAX_PAGES * 100;
 
 /** Unanswered "ask the seller a question" messages from the last 30 days. */
 export async function getUnansweredQuestions(env: Env, d = newDiag("GetMemberMessages")): Promise<Question[]> {
@@ -204,6 +206,17 @@ export async function getUnansweredQuestions(env: Env, d = newDiag("GetMemberMes
     }
     return out;
   });
+}
+
+/**
+ * Whether a buyer's question still waits for an answer, read fresh from eBay just before a reply is sent. False
+ * when someone answered it outside the app. A failed read throws; so does a capped one, which can't tell.
+ */
+export async function isQuestionOpen(env: Env, messageId: string): Promise<boolean> {
+  const open = await getUnansweredQuestions(env);
+  if (open.some((q) => q.messageId === messageId)) return true;
+  if (open.length >= MAX_QUESTIONS) throw new Error("too many unanswered questions to tell");
+  return false;
 }
 
 async function offersCall(env: Env, d: CallDiag, inner: (page: number) => string, itemId = ""): Promise<Offer[]> {

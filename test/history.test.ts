@@ -157,6 +157,7 @@ describe("the Inbox split", () => {
     for (const status of ["open", "done", "dismissed", "resolved"]) expect(todoOutcome(status, "K", null) === null).toBe(status === "open");
     expect(proposalOutcome({ status: "expired", decided_by: null, result: null, created_at: NOW - DAY, decided_at: NOW, expires_at: NOW + DAY })!.words).toBe("Closed, reason not recorded");
     expect(proposalOutcome({ status: "applied", decided_by: "K", result: "The listing isn't promoted any more: nothing to end.", created_at: 0, decided_at: 0, expires_at: 0 })!.words).toContain("nothing sent");
+    expect(proposalOutcome({ status: "expired", decided_by: null, result: null, closed_reason: "answered_on_ebay", created_at: NOW - DAY, decided_at: NOW, expires_at: NOW + DAY })).toEqual({ group: "closed", words: "Answered on eBay, outside the app" });
   });
 
   it("pins held, sending and refused labels until something newer speaks for them", async () => {

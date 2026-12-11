@@ -85,15 +85,25 @@ describe("offer suggestions", () => {
   });
 });
 
+/** QUESTIONS with m1 answered: eBay no longer lists it as unanswered. */
+const ONLY_M2 = QUESTIONS.replace(/<MemberMessageExchange>(?:(?!<\/MemberMessageExchange>)[\s\S])*<MessageID>m1<\/MessageID>[\s\S]*?<\/MemberMessageExchange>/, "");
+
 describe("inbox poll", () => {
   let env: Env;
+  /** What eBay answers to GetMemberMessages, and every Trading call made. */
+  let questionsReply: () => Response;
+  let calls: string[];
   beforeEach(async () => {
+    questionsReply = () => new Response(QUESTIONS);
+    calls = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init: RequestInit) => {
         const call = (init.headers as Record<string, string>)["X-EBAY-API-CALL-NAME"];
+        calls.push(call);
         if (call === "AddMemberMessageRTQ") return new Response("<AddMemberMessageRTQResponse><Ack>Success</Ack></AddMemberMessageRTQResponse>");
-        return new Response(call === "GetMemberMessages" ? QUESTIONS : call === "GetBestOffers" ? OFFERS : ITEM);
+        if (call === "GetMemberMessages") return questionsReply();
+        return new Response(call === "GetBestOffers" ? OFFERS : ITEM);
       }),
     );
     env = { store: memoryStore(), EBAY_ENV: "sandbox", WRITE_MODE: "approval", EBAY_SITE_ID: "3", NTFY_TOPIC: "", SIGNING_KEY: "k" } as Env;
@@ -119,6 +129,37 @@ describe("inbox poll", () => {
 
     expect(await editProposal(env, msg.id, { body: "Yes, it's dishwasher safe." })).toBe("Saved");
     expect(await decide(env, msg.id, "approve")).toBe("AddMemberMessageRTQ ok");
+  });
+
+  it("closes a draft reply once its question is answered outside the app", async () => {
+    expect(ONLY_M2).not.toContain("m1");
+    expect(ONLY_M2).toContain("m2");
+    await pollInbox(env);
+    const byQuestion = async () =>
+      Object.fromEntries(await Promise.all((await env.store.proposals.listWhere([{ f: "kind", op: "=", v: "message" }])).map(async (p) => [JSON.parse(p.payload).parentMessageId, (await getProposal(env, p.id)) as any])));
+    questionsReply = () => new Response(ONLY_M2);
+    await pollInbox(env);
+    const after = await byQuestion();
+    expect(after.m1).toMatchObject({ status: "expired", closed_reason: "answered_on_ebay", result: "Answered on eBay, outside the app: nothing sent." });
+    expect(after.m2.status).toBe("pending");
+  });
+
+  it("closes nothing when eBay's question read fails", async () => {
+    await pollInbox(env);
+    questionsReply = () => new Response("<GetMemberMessagesResponse><Ack>Failure</Ack><Errors><ErrorCode>10007</ErrorCode><ShortMessage>Internal error</ShortMessage><SeverityCode>Error</SeverityCode></Errors></GetMemberMessagesResponse>", { status: 500 });
+    await pollInbox(env);
+    expect((await listProposals(env)).filter((p) => p.kind === "message")).toHaveLength(2);
+  });
+
+  it("won't send a reply to a question answered since the last poll", async () => {
+    await pollInbox(env);
+    const msg = (await listProposals(env)).find((p) => JSON.parse(p.payload).parentMessageId === "m1")!;
+    expect(await editProposal(env, msg.id, { body: "Collect any time this week." })).toBe("Saved");
+    questionsReply = () => new Response(ONLY_M2);
+    calls = [];
+    expect(await decide(env, msg.id, "approve")).toBe("Already answered on eBay: nothing sent.");
+    expect(calls).not.toContain("AddMemberMessageRTQ");
+    expect(await getProposal(env, msg.id)).toMatchObject({ status: "expired", closed_reason: "answered_on_ebay" });
   });
 
   it("only lets K edit replies and offer responses", async () => {

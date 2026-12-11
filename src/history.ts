@@ -42,6 +42,7 @@ const CLOSED_WORDS: Record<ReasonCode, string> = {
   label_filed: "A change was suggested instead",
   listing_sold: "Listing sold",
   listing_ended: "Listing ended",
+  answered_on_ebay: "Answered on eBay, outside the app",
   replaced_by_run: "Replaced by a newer suggestion",
   nothing_to_do: "Already so on eBay: nothing sent",
   privacy_deletion: "Removed: the buyer closed their eBay account",

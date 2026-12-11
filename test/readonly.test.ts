@@ -317,6 +317,9 @@ describe("the Power BI export", () => {
     expect((await call("/api/ro/export/secrets.csv")).status).toBe(404);
   });
 
+  /** A checked-out file with Windows line endings (Git on Windows) compares the same as the committed one. */
+  const readLf = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+
   it("has the columns the Power BI model names, in order", async () => {
     for (const [name, e] of Object.entries(EXPORTS)) {
       resetRoRateLimit();
@@ -326,7 +329,7 @@ describe("the Power BI export", () => {
     const sales = (await (await call("/api/ro/export/sales.csv")).text()).split("\r\n");
     expect(sales[1]).toMatch(new RegExp(`^[0-9a-f]{16},\\d{4}-\\d\\d-\\d\\dT[^,]+,${ITEM},Ninja air fryer AF100UK,1,32,32,\\d+(\\.\\d)?,ebay$`));
     // Every column the model's Power Query reads exists in the export of that name.
-    const model = readFileSync("powerplatform/powerbi/queries.pq", "utf8");
+    const model = readLf("powerplatform/powerbi/queries.pq");
     for (const [name, e] of Object.entries(EXPORTS)) {
       const block = model.split(`// ${name}\n`)[1]?.split("\n// ")[0] ?? "";
       expect(block, `queries.pq has no query for ${name}`).not.toBe("");
@@ -336,11 +339,11 @@ describe("the Power BI export", () => {
 
   it("keeps the Power BI files free of the key and in step with build.mjs", () => {
     const dir = "powerplatform/powerbi";
-    const parts = [readFileSync(`${dir}/shop-health.tmdl`, "utf8"), readFileSync(`${dir}/pbip/ShopHealth.SemanticModel/definition/expressions.tmdl`, "utf8")];
+    const parts = [readLf(`${dir}/shop-health.tmdl`), readLf(`${dir}/pbip/ShopHealth.SemanticModel/definition/expressions.tmdl`)];
     for (const text of parts) expect(text).toContain('expression ApiKey = "" meta');
     // The one-file script and the project's tables come from the same text.
     for (const t of ["Calendar", "Sales", "PriceAccuracy", "ClaudeSpend"]) {
-      const table = readFileSync(`${dir}/pbip/ShopHealth.SemanticModel/definition/tables/${t}.tmdl`, "utf8");
+      const table = readLf(`${dir}/pbip/ShopHealth.SemanticModel/definition/tables/${t}.tmdl`);
       expect(parts[0]).toContain(table.trimEnd().split("\n").map((l) => (l ? `\t${l}` : l)).join("\n"));
     }
     expect(readFileSync(".gitignore", "utf8")).toContain(".pbi/");

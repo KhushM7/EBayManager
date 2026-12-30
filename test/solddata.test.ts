@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryStore } from "../src/store";
 import { withEbayTokens } from "./fixtures";
 import type { Env } from "../src/env";
-import { estimate, parseCompsApi, parseTrawl, QuotaReached, searchSold, wordsFromTitle, type SoldSale } from "../src/solddata";
+import { parseCompsApi, parseTrawl, QuotaReached, searchSold, wordsFromTitle, type SoldSale } from "../src/solddata";
 
 const sale = (price: number, extra: Partial<SoldSale> = {}): SoldSale => ({
   provider: "trawl",
@@ -59,22 +59,7 @@ describe("Buyer Protection fee", () => {
   });
 });
 
-describe("estimate", () => {
-  it("drops junk titles, outliers and Best Offers with only a listed price", () => {
-    const sales = [
-      ...[100, 105, 110, 115, 120].map((p) => sale(p)),
-      sale(900),
-      sale(20, { title: "Sony WH-1000XM4 spares or repair faulty" }),
-      sale(150, { bestOffer: "listed" }),
-      sale(98, { bestOffer: true }),
-    ];
-    const e = estimate(sales);
-    expect(e.count).toBe(6);
-    expect(e.median).toBe(107.5);
-    expect(e.excluded).toBe(3);
-    expect(e.bestOfferShare).toBeCloseTo(2 / 9, 2);
-  });
-
+describe("search words", () => {
   it("makes search words from a title", () => {
     expect(wordsFromTitle("TEST Sony WH-1000XM4 Headphones Black, Boxed - Excellent condition")).toBe("Sony WH-1000XM4 Headphones Black");
   });

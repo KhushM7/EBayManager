@@ -273,7 +273,7 @@ export async function searchSold(env: Env, p: Provider, q: SoldQuery): Promise<{
   throw new QuotaReached(`${p} has no searches left this month on ${providerKeys(env, p).length > 1 ? "either key" : "its key"}`);
 }
 
-// --- From sales to an estimate ---
+// --- Titles, search words and pooling ---
 
 const JUNK = /\b(lot|job ?lot|bundle|joblot|spares|for parts|faulty|broken|box only|empty box|manual only|case only|read description)\b/gi;
 
@@ -284,46 +284,6 @@ const JUNK = /\b(lot|job ?lot|bundle|joblot|spares|for parts|faulty|broken|box o
 export function isJunk(title: string, ownTitle?: string): boolean {
   const own = (ownTitle ?? "").toLowerCase();
   return [...title.matchAll(JUNK)].some((m) => !own.includes(m[0].toLowerCase()));
-}
-
-export interface SoldEstimate {
-  count: number;
-  median: number | null;
-  p25: number | null;
-  p75: number | null;
-  /** Share of sales that were Best Offers (accepted, or listed price only). */
-  bestOfferShare: number;
-  /** Sales left out: junk titles, outliers, or Best Offers known only at the listed price. */
-  excluded: number;
-}
-
-const quantile = (s: number[], q: number) => {
-  if (!s.length) return null;
-  const i = (s.length - 1) * q;
-  const lo = Math.floor(i);
-  return Math.round((s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo)) * 100) / 100;
-};
-
-/**
- * Item price excluding postage, which is how K's own sales are recorded. Junk titles and outliers (outside
- * 1.5 IQR) are dropped, and so are Best Offer sales whose accepted price isn't known, since the listed price
- * overstates what the buyer paid.
- */
-export function estimate(sales: SoldSale[], opts: { excludeTitle?: (t: string) => boolean; ownTitle?: string } = {}): SoldEstimate {
-  const usable = sales.filter((s) => s.price > 0 && !isJunk(s.title, opts.ownTitle) && !opts.excludeTitle?.(s.title) && s.bestOffer !== "listed");
-  const prices = usable.map((s) => s.price).sort((a, b) => a - b);
-  const q1 = quantile(prices, 0.25);
-  const q3 = quantile(prices, 0.75);
-  const kept = q1 == null || q3 == null ? prices : prices.filter((p) => p >= q1 - 1.5 * (q3 - q1) && p <= q3 + 1.5 * (q3 - q1));
-  const bo = sales.filter((s) => s.bestOffer === true || s.bestOffer === "listed").length;
-  return {
-    count: kept.length,
-    median: quantile(kept, 0.5),
-    p25: quantile(kept, 0.25),
-    p75: quantile(kept, 0.75),
-    bestOfferShare: sales.length ? Math.round((bo / sales.length) * 100) / 100 : 0,
-    excluded: sales.length - kept.length,
-  };
 }
 
 /** Search words from a title: brand, model and key attributes, without filler and condition words. */

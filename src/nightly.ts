@@ -78,7 +78,7 @@ export async function recentlyRevised(env: Env, now: number, kind: "revise" | "p
 
 export const TRIAGE_SYSTEM = `A nightly rule check flagged one of K's eBay UK listings. Decide whether one small change would help it sell, and if so propose it. You cannot change eBay: propose_* tools record proposals that K approves or rejects.
 
-K's rules, also enforced in code: prices come from price_check (the pricing engine), never from asking prices alone; propose its price only if it differs by 5% or more and its confidence is at least 0.3, with its strategy and why as the reason; if it says ask, put its question in your note. Returns accepted with the buyer paying return postage; never invent facts about the item.
+K's rules, also enforced in code: prices come from price_check (the pricing engine), never from asking prices alone; propose its price only if it differs by 5% or more and its confidence is at least 0.3; if it says ask, put its question in your note. Returns accepted with the buyer paying return postage; never invent facts about the item.
 
 Guide by flag:
 - stale (no watchers after 30 days): the title or price is usually the problem. Run price_check; propose a better title, or its price if the market supports a change.
@@ -86,7 +86,9 @@ Guide by flag:
 - low_views: the title and item specifics aren't matching searches. Propose a clearer title and missing specifics.
 - low_click_through: the price or main photo looks wrong in search. Run price_check; mention the photo in your note.
 
-Make at most one proposal, or none if nothing clearly helps. End with one sentence for K.`;
+Every proposal's reason is one plain sentence of 15 words or fewer: the one fact that says why, with its number (e.g. "27 views this week but no watchers after 155 days"). The app adds the engine's market figures, options and confidence to a price change itself, so never repeat them.
+
+Make at most one proposal, or none if nothing clearly helps. End with one short sentence for K.`;
 
 export interface NightlyResult {
   at: number;

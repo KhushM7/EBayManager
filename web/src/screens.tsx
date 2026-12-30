@@ -5,6 +5,7 @@ import { DraftEditor, EDITABLE } from "./drafts";
 import { SoldStrip } from "./offers";
 import { ago, daysSince, describe, money, plural } from "./format";
 import { BundleStrip } from "./bundles";
+import { BriefDetails, BriefPoints } from "./brief";
 import { PriceCheck } from "./pricing";
 import { History, inboxStart, useSeen } from "./history";
 import { Todos } from "./todos";
@@ -212,6 +213,13 @@ function ProposalCard({
           </motion.span>
         </button>
 
+        {p.brief && p.kind !== "message" ? (
+          <>
+            <BriefPoints b={p.brief} />
+            <BriefDetails text={p.brief.details} />
+          </>
+        ) : null}
+
         {(a.flags ?? []).length > 0 && (
           <div class="mt-3 flex flex-wrap">
             {(a.flags as string[]).map((f) => (
@@ -239,7 +247,7 @@ function ProposalCard({
                       .join(" · ")}
                   </p>
                 )}
-                {p.reason && p.kind !== "message" && (
+                {!p.brief && p.reason && p.kind !== "message" && (
                   <p class="flex gap-2">
                     <Icons.sparkles size={16} class="mt-1 flex-none text-accent" />
                     <span>{p.reason}</span>

@@ -973,6 +973,46 @@ blockquote.quote {
   color: var(--ink-2);
 }
 
+/* A suggestion's short points (web/src/brief.tsx): a small label column, then one line each */
+.brief {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.brief li {
+  display: grid;
+  grid-template-columns: 86px 1fr;
+  gap: 10px;
+}
+.brief-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding-top: 1px;
+}
+.brief-details {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.brief-details summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+.brief-details summary:hover {
+  color: var(--ink-2);
+}
+.brief-details p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
 /* State chips: eBay's four colours as the four states, always with a word */
 .state {
   display: inline-flex;

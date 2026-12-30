@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import { tools } from "../tools";
 import { priceListing } from "./engine";
 import { holdsListing } from "../proposals";
+import { STRATEGY_WHY } from "../brief";
 
 // Nightly price review (docs/pricing-engine.md): the engine re-prices a few of the seller's listings each night, oldest
 // check first, and files a price proposal where the market supports a change. No Claude agent decides the
@@ -86,14 +87,16 @@ export async function reviewPrices(
         leftForLadder++;
         continue;
       }
-      const o = d.options;
+      // A short reason only: propose_price_change adds the engine's own (market, options, confidence) once.
       await propose.run(env, {
         item_id: l.item_id,
         new_price: d.price,
         reason:
-          (step?.rung === "price" ? `${step.why} ` : "") +
-          `${d.strategy[0].toUpperCase()}${d.strategy.slice(1)}: ${d.why} ` +
-          `Options: ${[...new Set(o.map((x) => x.price))].map((x) => `£${x.toFixed(2)}`).join(", ")}. Confidence ${Math.round(d.confidence * 100)}%.`,
+          step?.rung === "price"
+            ? step.why
+            : step
+              ? `The market has moved: the engine's price is ${Math.round(change * 100)}% ${d.price < l.price ? "below" : "above"} the current one.`
+              : `${STRATEGY_WHY[d.strategy] ?? "The engine's price"}.`,
       });
       proposed++;
     } catch (e) {

@@ -282,6 +282,9 @@ describe("a new listing, end to end", () => {
     await expect(savePostage(env, d0.id, { cost: 18, postcode: "not a postcode" })).rejects.toThrow(/postcode/);
     await savePostage(env, d0.id, { cost: 18, collectionOffered: true, postcode: "sw1a 1aa" });
     expect(await env.store.kv.get("seller_postcode")).toBe("SW1A 1AA");
+    // Posted with no size and no parcel to work one out from: the size is a required choice.
+    expect(missingSteps((await env.store.drafts.get(d0.id))!)).toEqual([expect.stringMatching(/^Choose the postage size/)]);
+    await savePostage(env, d0.id, { cost: 18, collectionOffered: true, postcode: "sw1a 1aa", size: "medium_parcel_10kg" });
 
     // L5: eBay's check, then a label; the draft is locked while it waits.
     const ready = (await env.store.drafts.get(d0.id))!;
@@ -335,7 +338,7 @@ describe("a new listing, end to end", () => {
         aspects: [],
         listing: { title: "Thing", description: "Used.", specifics: [], dropped: [], at: 1, editedByK: false },
         price: { value: 10, kind: "own", floor: null, bestOffer: true },
-        postage: { cost: 3, carrier: null, service: null, source: "you", collectionOffered: false, collectionOnly: false, postcode: "SW1A 1AA" },
+        postage: { cost: 3, carrier: null, service: null, source: "you", collectionOffered: false, collectionOnly: false, postcode: "SW1A 1AA", mode: "courier" },
       },
       1,
     );

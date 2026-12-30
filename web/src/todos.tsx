@@ -36,6 +36,61 @@ const KIND: Record<Todo["kind"], [string, string, (p: { size?: number }) => any]
 
 const DIAGNOSTICS_MARK = "--- diagnostics ---";
 
+/**
+ * Postage-size to-dos (src/postagecheck.ts) can't be dismissed or simply ticked off: Re-check reads the listing on
+ * eBay again and closes it only when the size fits; or whoever packed it confirms the measured packed size.
+ */
+const POSTAGE_CODES = ["postage_size", "simple_delivery"];
+const POSTAGE_SIZES = [
+  ["", "As eBay shows it"],
+  ["letter", "Letter (24 x 16.5 x 0.5 cm, 100 g)"],
+  ["large_letter", "Large letter (35.3 x 25 x 2.5 cm, 750 g)"],
+  ["small_parcel", "Small parcel (45 x 35 x 16 cm, 2 kg)"],
+  ["medium_parcel", "Medium parcel (61 x 46 x 46 cm, 20 kg)"],
+] as const;
+
+function ConfirmSize({ busy, onConfirm }: { busy: boolean; onConfirm: (b: object) => void }) {
+  const [f, setF] = useState({ lengthCm: "", widthCm: "", heightCm: "", weightKg: "", listed: "" });
+  const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
+  const n = (v: string) => Number(v.replace(",", "."));
+  const ready = [f.lengthCm, f.widthCm, f.heightCm, f.weightKg].every((v) => n(v) > 0);
+  const box = (k: "lengthCm" | "widthCm" | "heightCm" | "weightKg", label: string) => (
+    <label class="grid gap-1 text-xs font-semibold text-ink-2">
+      {label}
+      <input type="number" inputMode="decimal" min="0" step="0.1" value={f[k]} onInput={set(k)} />
+    </label>
+  );
+  return (
+    <details class="mt-3 text-sm">
+      <summary class="cursor-pointer font-semibold">Confirm the packed size</summary>
+      <p class="mt-2 text-muted">Measure it packed, as it will be posted. The app works out the size it needs and checks it against the listing.</p>
+      <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {box("lengthCm", "Length (cm)")}
+        {box("widthCm", "Width (cm)")}
+        {box("heightCm", "Thickness (cm)")}
+        {box("weightKg", "Weight (kg)")}
+      </div>
+      <label class="mt-2 grid gap-1 text-xs font-semibold text-ink-2">
+        Size the listing is set to on eBay
+        <select value={f.listed} onChange={set("listed")}>
+          {POSTAGE_SIZES.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        class="btn btn-secondary mt-2"
+        disabled={busy || !ready}
+        onClick={() => onConfirm({ lengthCm: n(f.lengthCm), widthCm: n(f.widthCm), heightCm: n(f.heightCm), weightKg: n(f.weightKg), listed: f.listed })}
+      >
+        Confirm and check
+      </button>
+    </details>
+  );
+}
+
 /** Raw diagnostics on an "eBay refused" to-do (src/proposals.ts): shown as they are, with a button to copy them. */
 function Diagnostics({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -83,7 +138,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const act = async (action: "done" | "dismiss" | "answer" | "claude", body: object = {}) => {
+  const act = async (action: "done" | "dismiss" | "answer" | "claude" | "postage", body: object = {}) => {
     setBusy(true);
     setError(null);
     try {
@@ -99,6 +154,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
   };
 
   const canAnswer = t.kind === "answer" && owner;
+  const postage = POSTAGE_CODES.includes(t.code) && t.item_id != null;
   const [tone, word, Icon] = KIND[t.kind];
   return (
     <motion.li ref={seen} layout variants={item} exit={{ opacity: 0, x: 40, transition: { duration: 0.25 } }} class="card glow-hover list-none">
@@ -123,6 +179,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
         </label>
       )}
       {t.kind === "answer" && !owner && <p class="mt-2 text-sm text-muted">K answers this: answers are saved as K's facts about the item.</p>}
+      {postage && !result && <ConfirmSize busy={busy} onConfirm={(b) => act("postage", b)} />}
       {error && <p class="error mt-3">{error}</p>}
       <AnimatePresence mode="wait">
         {result ? (
@@ -143,14 +200,24 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
             )}
             {t.kind === "you" && (
               <motion.button whileTap={{ scale: 0.95 }} class="btn btn-approve" disabled={busy} onClick={() => act("done")}>
-                <Icons.check size={16} /> Done
+                {postage ? (
+                  <>
+                    <Icons.refresh size={16} /> {busy ? "Checking eBay" : "Re-check"}
+                  </>
+                ) : (
+                  <>
+                    <Icons.check size={16} /> Done
+                  </>
+                )}
               </motion.button>
             )}
-            <motion.button whileTap={{ scale: 0.95 }} class="btn btn-text" disabled={busy} onClick={() => act("dismiss")}>
-              Dismiss
-            </motion.button>
+            {!postage && (
+              <motion.button whileTap={{ scale: 0.95 }} class="btn btn-text" disabled={busy} onClick={() => act("dismiss")}>
+                Dismiss
+              </motion.button>
+            )}
             <span class="ml-auto text-xs text-muted">
-              {t.source === "nightly" ? "Nightly check" : t.source === "audit" ? "Store Pulse" : "EBayManager"} · {ago(t.opened_at ?? t.created_at)}
+              {t.source === "nightly" ? "Nightly check" : t.source === "audit" ? "Store Pulse" : t.source === "postage" ? "Postage check" : "EBayManager"} · {ago(t.opened_at ?? t.created_at)}
             </span>
           </motion.div>
         )}

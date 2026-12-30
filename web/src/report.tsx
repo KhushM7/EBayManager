@@ -226,7 +226,7 @@ export function Report({ me, onSignedOut, onChanged, go }: ScreenProps) {
               <Icons.pulse size={16} /> {running ? "Reading your shop (a minute or two)" : "Check my shop"}
             </motion.button>
           ) : (
-            <p>Not run yet. It runs on the first night after eBay is connected, or K can run it now.</p>
+            <p>Not run yet. It runs on the first night after eBay is connected, or the owner can run it now.</p>
           )}
         </div>
       </>

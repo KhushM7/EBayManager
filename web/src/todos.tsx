@@ -168,7 +168,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
           <textarea rows={2} value={answer} onInput={(e) => setAnswer((e.target as HTMLTextAreaElement).value)} />
         </label>
       )}
-      {t.kind === "answer" && !owner && <p class="mt-2 text-sm text-muted">K answers this: answers are saved as K's facts about the item.</p>}
+      {t.kind === "answer" && !owner && <p class="mt-2 text-sm text-muted">The owner answers this: answers are saved as the owner's facts about the item.</p>}
       {error && <p class="error mt-3">{error}</p>}
       <AnimatePresence mode="wait">
         {result ? (

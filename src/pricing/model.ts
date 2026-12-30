@@ -332,6 +332,8 @@ export interface Decision {
   total: number | null;
   options: PriceOption[];
   why: string;
+  /** The market in one short line for the Inbox ("60 sold in this condition at £1.77–£75.00; …"), when known. */
+  market?: string;
   /** 0 to 1. */
   confidence: number;
   question?: string;
@@ -473,6 +475,8 @@ export interface SellerTarget {
   /** The reason, written for the price actually listed (an item price), so the text and the price always agree. */
   explain: (price: number) => string;
   why: string;
+  /** The same evidence in one short line, for the Inbox (src/brief.ts). */
+  market: string;
 }
 
 /**
@@ -512,22 +516,27 @@ export function sellerTarget(ev: SellerEvidence, mk: MarketState, postage = 0): 
   const adjustedText = adjusted
     ? ` Nothing ${ev.soldBasis === "adjusted" && ev.activeBasis === "adjusted" ? "sold or listed" : ev.soldBasis === "adjusted" ? "sold" : "listed"} in the same condition, so ${ev.soldBasis === "adjusted" && ev.activeBasis === "adjusted" ? "those prices are" : ev.soldBasis === "adjusted" ? "the sale prices are" : "the listing prices are"} adjusted for this item's condition: check the figures below and set your own price if the adjustment looks wrong.`
     : "";
-  const done = (t: Omit<SellerTarget, "why" | "explain">, explain: (price: number) => string): SellerTarget => ({ ...t, explain: (p) => explain(p) + ignoredText + adjustedText, why: explain(Math.max(0, t.total - postage)) + ignoredText + adjustedText });
+  const soldShort = sold.length ? `${sold.length} sold ${ev.soldBasis === "adjusted" ? "(close or different condition)" : "in this condition"} at ${sold.length === 1 ? gbp(sold[0]) : `${gbp(low!)}–${gbp(high!)}`}` : "";
+  const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
+  const done = (t: Omit<SellerTarget, "why" | "explain" | "market">, explain: (price: number) => string, market: string): SellerTarget => ({ ...t, explain: (p) => explain(p) + ignoredText + adjustedText, why: explain(Math.max(0, t.total - postage)) + ignoredText + adjustedText, market: cap(market) });
   const at = (p: number) => `£${p.toFixed(2)}`;
 
   if (cheapest != null) {
     const under = cheapest - undercut(cheapest);
     if (floor != null && under < floor)
       return done({ total: r2(floor), value, low, high, cheapest, floor, basis: "lowest_sale" }, (p) =>
-        `Buyers paid: ${salesText}. The cheapest listing (${gbp(cheapest)}) is below ${sold.length < FEW_SALES ? "the lowest of those" : "the cheaper end of those"}${sold.length < FEW_SALES ? "" : ` (${gbp(floor!)})`}, so this holds at ${at(p)} rather than chasing it down.`);
+        `Buyers paid: ${salesText}. The cheapest listing (${gbp(cheapest)}) is below ${sold.length < FEW_SALES ? "the lowest of those" : "the cheaper end of those"}${sold.length < FEW_SALES ? "" : ` (${gbp(floor!)})`}, so this holds at ${at(p)} rather than chasing it down.`,
+        `${soldShort}${sold.length < FEW_SALES ? "" : `, most from ${gbp(floor!)}`}; cheapest live listing ${gbp(cheapest)} (not chasing it)`);
     return done({ total: r2(under), value, low, high, cheapest, floor, basis: value == null ? "listings_only" : "under_cheapest" }, () =>
       value == null
         ? `No sales found, but ${realistic.length} listed ${listedKind} from ${gbp(cheapest)}: priced just under the cheapest to sell first. Low confidence until something sells.`
-        : `Priced just under the cheapest of ${realistic.length} listing${realistic.length === 1 ? "" : "s"} ${listedKind} (${gbp(cheapest)}), to be the one bought next. Buyers paid: ${salesText}.`);
+        : `Priced just under the cheapest of ${realistic.length} listing${realistic.length === 1 ? "" : "s"} ${listedKind} (${gbp(cheapest)}), to be the one bought next. Buyers paid: ${salesText}.`,
+      value == null ? `no sales yet; ${realistic.length} listed from ${gbp(cheapest)}` : `${soldShort}; priced just under the cheapest of ${realistic.length} live (${gbp(cheapest)})`);
   }
   if (value == null) return null;
   return done({ total: r2(value), value, low, high, cheapest: null, floor, basis: "sales" }, () =>
-    `${salesText[0].toUpperCase()}${salesText.slice(1)}, and ${active.length ? "no realistically priced listing" : "nothing listed"} to compete with, so it's priced at what buyers pay${sold.length > 1 && sold.length < FEW_SALES ? ": the middle of those sales" : ""}.`);
+    `${salesText[0].toUpperCase()}${salesText.slice(1)}, and ${active.length ? "no realistically priced listing" : "nothing listed"} to compete with, so it's priced at what buyers pay${sold.length > 1 && sold.length < FEW_SALES ? ": the middle of those sales" : ""}.`,
+    `${soldShort}; ${active.length ? "no realistic listing" : "nothing listed"} to compete with`);
 }
 
 /**
@@ -580,6 +589,7 @@ export function decide(input: DecideInput): Decision {
       total: chosen.total,
       options: three(chosen, m, d0, ev!.active.length),
       why: target.explain(r2(price)) + floorNote(price, ended),
+      market: target.market,
       confidence: target.basis === "listings_only" ? 0.15 : 0.2,
     };
   }
@@ -686,7 +696,7 @@ export function decide(input: DecideInput): Decision {
   // Confidence grows with the evidence (close matches count less) and falls with how spread out prices are.
   const spread = mk.p25 != null && mk.p75 != null && mk.mNow > 0 ? (mk.p75 - mk.p25) / mk.mNow : 0.5;
   const confidence = Math.min(1, mk.effective / 15) * (1 - Math.min(0.5, spread)) * (mk.regime === "thin" ? 0.6 : 1) * (adjusted ? 0.6 : 1);
-  return { strategy, price: r2(price), total: chosen.total, options, why, confidence: Math.round(confidence * 100) / 100 };
+  return { strategy, price: r2(price), total: chosen.total, options, why, market: byRule ? target.market : mk.why.replace(/\.$/, ""), confidence: Math.round(confidence * 100) / 100 };
 }
 
 // --- Learning ---

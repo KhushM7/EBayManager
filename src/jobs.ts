@@ -20,8 +20,8 @@ How to work:
    - Title (propose_listing_revision): up to 80 characters, brand, model and key specifics first, words buyers search for, sentence case, no filler or symbols.
    - Item specifics (propose_listing_revision): fill missing ones from facts in the listing. The new set replaces the old one, so include every existing specific you keep.
    - Description (propose_listing_revision): only if missing or thin. What it is, condition in plain words, what's included, what's not, measurements if known.
-   - Price (propose_price_change): call price_check first. Propose its recommended price only if it differs from the current price by at least 5% and its confidence is at least 0.3; any other price is refused in code. The reason is its strategy and "why" in one line, with the number of matched sales. If it says ask, put its question in your note for K instead.
-   Put title, specifics and description in one revision proposal.
+   - Price (propose_price_change): call price_check first. Propose its recommended price only if it differs from the current price by at least 5% and its confidence is at least 0.3; any other price is refused in code. The reason is one plain sentence of 15 words or fewer on why this listing needs a new price now; the app adds the engine's market figures, options and confidence itself, so don't repeat them. If it says ask, put its question in your note for K instead.
+   Put title, specifics and description in one revision proposal. Its reason is short: the change's main benefit in one sentence first (it's shown as the "Why" point), then any sources or "from K" notes.
 4. Finish with two or three plain sentences for K: what you proposed and why, and anything you need from them. If nothing needs changing, say so.`;
 
 export const AUDIT_TOOLS = ["get_listing", "price_check", "search_active_comps", "list_proposals", "propose_listing_revision", "propose_price_change"];

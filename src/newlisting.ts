@@ -8,6 +8,7 @@ import { verifyNewListing } from "./ebay/write";
 import { lookupSpecs } from "./specs";
 import { priceItem } from "./pricing/engine";
 import { proposeAndNotify } from "./proposals";
+import { briefText, changeFor, emptyBrief, WARNING_MARK, type Brief } from "./brief";
 import { getStyle } from "./style";
 import { COLLECTION_OFFERED_BY_DEFAULT } from "./rules";
 import { parcelQuotes, recommendSize, sizeByCode, sizeName, SIMPLE_DELIVERY_MAX_PRICE, type Parcel } from "./postage";
@@ -613,25 +614,23 @@ export async function planPostage(env: Env, id: string, api?: MessagesApi): Prom
   return (await env.store.drafts.patch(id, { parcel, parcelPlan, quotes, postage }, Date.now()))!;
 }
 
-/** The Inbox to-do for after the listing goes live: switch it to Simple Delivery at the chosen size, in Seller Hub. */
+/**
+ * The Inbox to-do for after the listing goes live: switch it to Simple Delivery at the chosen size, in Seller Hub.
+ * An ordinary to-do (Done or Dismiss): eBay's API can't set Simple Delivery, and can't see the switch either.
+ */
 export function simpleDeliveryTodo(d: DraftRow) {
   const size = sizeByCode(d.postage?.size);
   if (!size || d.postage?.mode !== "simple_delivery" || d.postage.collectionOnly) return null;
-  const p = d.parcel;
+  const name = sizeName(size);
   return {
     code: "simple_delivery",
-    title: `Switch postage to Simple Delivery: ${sizeName(size)}`,
+    title: `Switch postage to Simple Delivery: ${name}`,
     detail: [
-      `eBay's API can't set Simple Delivery, so this listing went live with \u00a3${d.postage.cost.toFixed(2)} postage. To use eBay's labels instead:`,
-      `1. In Seller Hub, open the listing and choose Edit (Revise).`,
-      `2. Under Postage, choose Buyer pays postage.`,
-      `3. Choose ${size.group} (${size.maxCm.join(" x ")} cm), then ${size.label}.`,
-      `4. If eBay recommends a different size, use eBay's: a recommended size is protected from extra charges.`,
-      `5. Save, then tap Done here.`,
-      p ? `The packed parcel: ${p.lengthCm} x ${p.widthCm} x ${p.heightCm} cm, ${p.weightKg} kg.` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
+      `${WARNING_MARK}Picking a smaller size than this means we pay the difference when it sells.`,
+      `1. Seller Hub \u2192 Listings \u2192 Active \u2192 Edit this listing.`,
+      `2. Delivery \u2192 Simple Delivery.`,
+      `3. Package size: ${name} (${size.maxCm.join(" x ")} cm). Save.`,
+    ].join("\n"),
   };
 }
 
@@ -705,7 +704,14 @@ export async function submitDraft(env: Env, id: string): Promise<{ draft: DraftR
   ]
     .filter(Boolean)
     .join(" ");
-  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, reason);
+  const priced = d.price!.kind === "own" ? "Your own price: nothing comparable has sold" : d.price!.kind === "adjusted" ? `Set by hand; the engine suggested £${(d.pricing?.price ?? 0).toFixed(2)}` : "The pricing engine's price";
+  const brief: Brief = {
+    ...emptyBrief(),
+    change: changeFor("create_listing", payload),
+    why: [`Draft by ${d.created_by}: ${d.category!.name}, ${d.facts!.condition}, ${d.photos.length} photos`, priced],
+    details: [d.postage!.collectionOnly ? "Collection only." : `Postage £${payload.shippingCost.toFixed(2)}${d.postage!.collectionOffered ? ", collection offered" : ""}.`, fees != null ? `eBay's listing fees: £${fees.toFixed(2)}.` : ""].filter(Boolean).join(" "),
+  };
+  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason, brief }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, briefText(brief));
   const draft = (await env.store.drafts.setStatus(id, "submitted", Date.now(), { proposal_id: out.proposalId, submitted_at: Date.now() }))!;
   return { draft, note: `${note}Sent for approval: the label is in the Inbox.` };
 }

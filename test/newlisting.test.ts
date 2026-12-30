@@ -464,8 +464,8 @@ describe("a new listing, end to end", () => {
         // Once live, the seller is told to switch it to Simple Delivery at the chosen size (the API can't).
         const [todo] = await env.store.todos.list("open");
         expect(todo).toMatchObject({ kind: "you", item_id: "110500000001", title: "Switch postage to Simple Delivery: Medium parcel, up to 10 kg" });
-        expect(todo.detail).toMatch(/Choose Medium parcel \(61 x 46 x 46 cm\), then Up to 10 kg/);
-        expect(todo.detail).toMatch(/42 x 33 x 30 cm, 4.4 kg/);
+        expect(todo.detail).toMatch(/Package size: Medium parcel, up to 10 kg \(61 x 46 x 46 cm\)/);
+        expect(todo.detail.split("\n")[0]).toBe("\u26a0 Picking a smaller size than this means we pay the difference when it sells.");
       } else {
         expect(result).toMatch(/Internal error to the application/);
         expect(calls).not.toContain("AddFixedPriceItem");

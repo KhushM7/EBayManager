@@ -146,6 +146,13 @@ describe("applying them", () => {
     expect(made.map((p) => p.item_id).sort()).toEqual(["111", "333"]);
     expect(JSON.parse(made.find((p) => p.item_id === "111")!.payload)).toMatchObject({ percent: 5, offerPrice: 38, watchers: 2 });
     expect(JSON.parse(made.find((p) => p.item_id === "333")!.payload)).toMatchObject({ percent: 5, offerPrice: 28.5, watchers: 0 });
+    // Short points: the change and one plain reason; eBay's whole wording waits in Details.
+    expect(JSON.parse(made.find((p) => p.item_id === "111")!.payload).brief).toMatchObject({
+      change: "5% off to interested buyers: £40.00 → £38.00",
+      why: ["2 watching but no sale after 20 days"],
+      details: expect.stringMatching(/^eBay says this can take an offer/),
+    });
+    expect(JSON.parse(made.find((p) => p.item_id === "333")!.payload).brief.why).toEqual(["Nobody watching after 20 days, but eBay counts someone as interested"]);
     expect(writes()).toHaveLength(0);
   });
 

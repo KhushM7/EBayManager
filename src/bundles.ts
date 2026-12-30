@@ -3,6 +3,7 @@ import { completeOnce, MODELS, type MessagesApi } from "./claude";
 import { buyerPays } from "./buyerfee";
 import { log } from "./log";
 import { claudeAvailable } from "./rules";
+import { PRODUCTION_HOSTS } from "./ebay/hosts";
 import type { TodoInput } from "./store";
 import { r2 } from "./util";
 
@@ -10,12 +11,26 @@ import { r2 } from "./util";
 // buyer buys 2, 3 or 4+ of the seller's items: the listings stay separate and buyers mix and match. It is one
 // setting for the whole shop, with a list of excluded listings, and no API was found for it. So the app works out
 // which related listings to include (one group at a time, everything else excluded), what percentages are safe and
-// when to swap groups, and the seller sets it on eBay by hand, following the guide, then taps "I've done this".
+// when to swap groups, and the seller sets it on eBay by hand, following the guide (a link straight to eBay's page,
+// and only the listings to tick or untick), then taps "I've done this". Orders confirm it: a multi-item order from
+// the group with a discount marks it confirmed on eBay; ones without, after "I've done this", file a to-do.
 // Nothing here calls eBay. Waiting time and holding costs play no part in any figure.
 
 const DAY = 86_400_000;
 const KEY = "bundle_assistant";
 export const BUNDLE_TODO = "bundle_discounts";
+/** A new listing went live while a group runs: exclude it, or keep it in the discount? */
+export const BUNDLE_NEW_TODO = "bundle_new_listing";
+/** Orders of several of the group's items came with no discount after "I've done this". */
+export const BUNDLE_OFF_TODO = "bundle_discount_off";
+/** The to-dos whose Done and Dismiss mean something here (src/api.ts sends them to bundleTodoAction). */
+export const BUNDLE_TODO_CODES = [BUNDLE_TODO, BUNDLE_NEW_TODO, BUNDLE_OFF_TODO];
+/** eBay's Bundle discounts settings page (linked from eBay UK's help page for sellers, id 5842). */
+export const BUNDLE_URL = `${PRODUCTION_HOSTS.web}/sh/mktv2/promotionmanager/bundlediscount`;
+/** eBay says a change can take up to a day to show; orders sooner than this after "I've done this" don't count against it. */
+const GRACE = 1;
+/** How long a new listing's question holds it out of the nightly suggestion. */
+const PROMPT_DAYS = 7;
 export const MIN_ACTIVE_DAYS = 14;
 /** After this long without a multi-item order, the active group loses its head start. */
 export const REVIEW_DAYS = 28;
@@ -83,6 +98,10 @@ export interface ActiveBundle {
   since: number;
   updatedAt: number;
   by: string;
+  /** Listings of the group that sold or ended: dropped from itemIds quietly, kept for counting its orders. */
+  gone?: string[];
+  /** When an order showed eBay's discount on several of its items, after the latest "I've done this". */
+  confirmedAt?: number | null;
 }
 
 export interface Suggestion {
@@ -95,6 +114,11 @@ export interface Suggestion {
   tiers: Tier[];
   exclude: string[];
   why: string;
+  /**
+   * Only what changes on eBay's exclude list: listings to tick (exclude) and to untick (include). Null when what's on
+   * eBay isn't known yet (the first time), or the suggestion turns bundle discounts off.
+   */
+  delta?: { exclude: string[]; include: string[] } | null;
 }
 
 export interface BundleState {
@@ -108,9 +132,13 @@ export interface BundleState {
   offered: Suggestion[];
   history: { name: string; itemIds: string[]; tiers: Tier[]; from: number; to: number; orders: number }[];
   claudeAt: number | null;
+  /** The listings ticked on eBay's exclude list as last confirmed; kept when bundle discounts go off. */
+  ebayExcluded?: string[] | null;
+  /** New listings asked about when they went live, and when: the nightly suggestion leaves them to that question. */
+  prompted?: Record<string, number>;
 }
 
-export const emptyBundles = (): BundleState => ({ groups: [], dismissed: [], active: null, chosen: null, snoozed: {}, offered: [], history: [], claudeAt: null });
+export const emptyBundles = (): BundleState => ({ groups: [], dismissed: [], active: null, chosen: null, snoozed: {}, offered: [], history: [], claudeAt: null, ebayExcluded: null, prompted: {} });
 
 const load = async (env: Env): Promise<BundleState> => ({ ...emptyBundles(), ...((await env.store.kv.getJson<BundleState>(KEY)) ?? {}) });
 const save = (env: Env, s: BundleState) => env.store.kv.setJson(KEY, s);
@@ -320,8 +348,31 @@ export function mergeGroups(s: BundleState, claude: BundleGroup[] | null, rules:
 // --- Which group, and when to change ---
 
 /** Orders since the group went live that took two or more of its items. */
-export function ordersWith(active: { itemIds: string[]; since: number }, orders: { created_at: number; items: Record<string, { quantity: number }> }[]): number {
-  return orders.filter((o) => o.created_at >= active.since && Object.entries(o.items).reduce((n, [id, i]) => n + (active.itemIds.includes(id) ? i.quantity : 0), 0) >= 2).length;
+export function ordersWith(active: { itemIds: string[]; since: number; gone?: string[] }, orders: { created_at: number; items: Record<string, { quantity: number }> }[]): number {
+  return multiItem(active, orders).filter((o) => o.created_at >= active.since).length;
+}
+
+type OrderLike = { order_id?: string; created_at: number; items: Record<string, { quantity: number; discount?: number | null }> };
+
+/** Orders with two or more of the group's items (sold and ended ones included). */
+const multiItem = <T extends OrderLike>(active: { itemIds: string[]; gone?: string[] }, orders: T[]) => {
+  const ids = new Set([...active.itemIds, ...(active.gone ?? [])]);
+  return orders.filter((o) => Object.entries(o.items).reduce((n, [id, i]) => n + (ids.has(id) ? i.quantity : 0), 0) >= 2);
+};
+
+/**
+ * What orders since the latest "I've done this" say about eBay's setting: those of several of the group's items
+ * with a discount on them, and those where eBay said there was none. Orders read before eBay's discount was stored
+ * (no figure) count as neither; orders in the first day count only for, never against.
+ */
+export function bundleEvidence(active: Pick<ActiveBundle, "itemIds" | "gone" | "updatedAt">, orders: OrderLike[]): { discounted: OrderLike[]; plain: OrderLike[] } {
+  const ids = new Set([...active.itemIds, ...(active.gone ?? [])]);
+  const lines = (o: OrderLike) => Object.entries(o.items).filter(([id]) => ids.has(id)).map(([, i]) => i);
+  const after = multiItem(active, orders).filter((o) => o.created_at >= active.updatedAt);
+  return {
+    discounted: after.filter((o) => lines(o).some((i) => (i.discount ?? 0) > 0.005)),
+    plain: after.filter((o) => o.created_at >= active.updatedAt + GRACE * DAY && lines(o).every((i) => i.discount === 0)),
+  };
 }
 
 const withKey = (x: Omit<Suggestion, "key">): Suggestion => ({
@@ -332,8 +383,16 @@ const withKey = (x: Omit<Suggestion, "key">): Suggestion => ({
 const gbp = (n: number) => `£${n.toFixed(2)}`;
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The one change to suggest now, or null. Pure. */
+/** The one change to suggest now, with only what changes on eBay's exclude list, or null. Pure. */
 export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: number, now: number): Suggestion | null {
+  const x = suggestCore(s, live, orders, now);
+  if (!x) return null;
+  const onEbay = s.ebayExcluded ?? s.active?.excluded ?? null;
+  const delta = x.action === "off" || onEbay == null ? null : { exclude: x.exclude.filter((id) => !onEbay.includes(id)), include: onEbay.filter((id) => live.has(id) && !x.exclude.includes(id)) };
+  return { ...x, delta };
+}
+
+function suggestCore(s: BundleState, live: Map<string, BundleItem>, orders: number, now: number): Suggestion | null {
   const all = s.groups.map((g) => evaluate(g, live));
   const others = (ids: string[]) => [...live.keys()].filter((id) => !ids.includes(id));
   const make = (action: Suggestion["action"], g: Evaluated, why: string) => {
@@ -367,17 +426,22 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
     return withKey({ action: "off", groupId: a.groupId, name: a.name, source: a.source, itemIds: [], tiers: [], exclude: [...live.keys()], why: `${why} No other group is ready, so turn bundle discounts off for now.` });
   }
   const activeDays = (now - a.since) / DAY;
-  if (best && activeDays >= MIN_ACTIVE_DAYS) {
-    const tired = activeDays >= REVIEW_DAYS && orders === 0;
-    const margin = orders > 0 ? SWAP_MARGIN * 1.2 : tired ? 1 : SWAP_MARGIN;
-    const mine = current.valid ? current.score * (tired ? 0.7 : 1) : 0;
-    if (best.score > mine * margin) {
-      const days = Math.floor(activeDays);
-      return make("swap", best, `"${a.name}" brought ${orders ? count(orders, "order", "orders") : "no orders"} of several items in ${days} days, and this group now looks clearly better. ${describe(best)}`);
-    }
+  const days = Math.floor(activeDays);
+  if (best && activeDays >= MIN_ACTIVE_DAYS && orders > 0 && best.score > current.score * SWAP_MARGIN * 1.2)
+    return make("swap", best, `"${a.name}" brought ${count(orders, "order", "orders")} of several items in ${days} days, and this group now looks clearly better. ${describe(best)}`);
+  if (best && activeDays >= MIN_ACTIVE_DAYS && orders === 0 && activeDays < REVIEW_DAYS && best.score > current.score * SWAP_MARGIN)
+    return make("swap", best, `"${a.name}" brought no orders of several items in ${days} days, and this group now looks clearly better. ${describe(best)}`);
+  // Not working: four weeks with no order of several items. Swap to the best other group, or turn it off; the
+  // seller confirms either, or says not now.
+  if (activeDays >= REVIEW_DAYS && orders === 0) {
+    const why = `"${a.name}" has run ${days} days without one order of several of its items.`;
+    if (best) return make("swap", best, `${why} Try another group instead. ${describe(best)}`);
+    if (!snoozed(a.groupId)) return withKey({ action: "off", groupId: a.groupId, name: a.name, source: a.source, itemIds: [], tiers: [], exclude: [...live.keys()], why: `${why} No other group is ready, so turn bundle discounts off for now.` });
   }
   // Still the right group: is what's set on eBay still right? New listings join eBay's discount by themselves.
-  const fresh = [...live.keys()].filter((id) => !a.itemIds.includes(id) && !a.excluded.includes(id));
+  // A new listing asked about when it went live waits for that answer, a week at most.
+  const asked = (id: string) => now - (s.prompted?.[id] ?? -Infinity) < PROMPT_DAYS * DAY;
+  const fresh = [...live.keys()].filter((id) => !a.itemIds.includes(id) && !a.excluded.includes(id) && !asked(id));
   const byK = group?.source === "k" && group.at > a.updatedAt;
   const fit = current.items.map((i) => i.itemId);
   const want = fit.filter((id) => onEbay.includes(id) || fresh.includes(id) || byK);
@@ -404,22 +468,38 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
   return snoozed(x.key) ? null : x;
 }
 
+const names = (ids: string[], titleOf: (id: string) => string, most = 12) =>
+  `${ids.slice(0, most).map((id) => `"${titleOf(id)}"`).join(", ")}${ids.length > most ? ` and ${ids.length - most} more (the Bundles page lists them all)` : ""}`;
+
+/** What to do with eBay's exclude list: only the changes when what's there is known, else the whole list. */
+function excludeStep(x: Suggestion, titleOf: (id: string) => string): string {
+  const d = x.delta;
+  if (!d) {
+    const n = x.exclude.length;
+    return n ? `Open "Exclude listings" and make sure exactly the ${count(n, "listing", "listings")} marked Exclude on the Bundles page ${n === 1 ? "is" : "are"} selected. Unselect any marked Include.` : `Open "Exclude listings" and make sure nothing is selected.`;
+  }
+  if (!d.exclude.length && !d.include.length) return `Leave "Exclude listings" as it is.`;
+  return [
+    `Open "Exclude listings".`,
+    d.exclude.length ? `Select ${names(d.exclude, titleOf)}.` : "",
+    d.include.length ? `Unselect ${names(d.include, titleOf)}.` : "",
+    "Leave the rest as they are.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** The steps the seller follows on eBay. eBay's percentages are a dropdown: if one isn't there, the next one down. */
-export function guide(x: Suggestion): { where: string; steps: string[] }[] {
+export function guide(x: Suggestion, titleOf: (id: string) => string = (id) => id): { where: string; steps: string[] }[] {
   const tiers = x.tiers.map((t) => `${t.count === 4 ? "Buy 4 or more" : `Buy ${t.count}`}: ${t.percent}%`).join(", ");
   const missing = x.tiers.length < 3 ? " The group is too small to reach the other rows: leave those as low as eBay allows." : "";
-  const n = x.exclude.length;
   const set =
     x.action === "off"
       ? ["Turn bundle discounts off, and save."]
-      : [
-          `Set ${tiers}. If eBay doesn't list a percentage, choose the nearest lower one.${missing}`,
-          n ? `Open "Exclude listings" and make sure exactly the ${count(n, "listing", "listings")} marked Exclude on the Bundles page ${n === 1 ? "is" : "are"} selected. Unselect any marked Include.` : `Open "Exclude listings" and make sure nothing is selected.`,
-          "Save. eBay may take up to 24 hours to show the discount.",
-        ];
+      : [`Set ${tiers}. If eBay doesn't list a percentage, choose the nearest lower one.${missing}`, excludeStep(x, titleOf), "Save. eBay may take up to 24 hours to show the discount."];
   return [
+    { where: "Website (direct link)", steps: [`Open eBay's Bundle discounts page: ${BUNDLE_URL} (signed in to eBay).`, ...set] },
     { where: "eBay app", steps: ["Open Selling and scroll down to Bundles.", ...set] },
-    { where: "My eBay (website)", steps: ["Open My eBay, Selling, Account, then Bundle discounts.", ...set] },
     { where: "Seller Hub", steps: ["Open Active listings, then Actions, then Add or Review Discounts, and find bundle discounts.", ...set] },
   ];
 }
@@ -427,7 +507,7 @@ export function guide(x: Suggestion): { where: string; steps: string[] }[] {
 const title = (x: Suggestion) =>
   x.action === "activate" ? `Turn on bundle discounts: ${x.name}` : x.action === "swap" ? `Swap bundle discounts to: ${x.name}` : x.action === "update" ? `Update the bundle discount: ${x.name}` : "Turn bundle discounts off for now";
 
-export function bundleTodo(x: Suggestion): TodoInput {
+export function bundleTodo(x: Suggestion, titleOf: (id: string) => string = (id) => id): TodoInput {
   return {
     code: BUNDLE_TODO,
     kind: "you",
@@ -435,7 +515,7 @@ export function bundleTodo(x: Suggestion): TodoInput {
     itemTitle: null,
     subject: "bundles",
     title: title(x).slice(0, 100),
-    detail: `${x.why} In the eBay app: ${guide(x)[0].steps.join(" ")} The Bundles page has the full list. Tap Done once it's set on eBay.`,
+    detail: `${x.why}\n${guide(x, titleOf)[0].steps.join("\n")}\nThe Bundles page has the steps for the eBay app too. Tap Done once it's set on eBay.`,
     fingerprint: x.key,
   };
 }
@@ -494,8 +574,50 @@ async function context(env: Env, now: number) {
   const s = await load(env);
   const { items, splits } = await bundleItems(env, now);
   const live = new Map(items.map((i) => [i.itemId, i]));
-  const orders = s.active ? ordersWith(s.active, await env.store.orders.since(s.active.since)) : 0;
-  return { s, items, live, orders, splits };
+  const docs = s.active ? await env.store.orders.since(Math.min(s.active.since, s.active.updatedAt)) : [];
+  const orders = s.active ? ordersWith(s.active, docs) : 0;
+  return { s, items, live, orders, splits, docs };
+}
+
+/** Listings of the running group that sold or ended leave it quietly (no to-do); its orders still count. */
+export function dropGone(s: BundleState, live: Map<string, unknown>): boolean {
+  const a = s.active;
+  if (!a || !live.size) return false;
+  const gone = a.itemIds.filter((id) => !live.has(id));
+  const stale = a.excluded.filter((id) => !live.has(id));
+  const staleOnEbay = (s.ebayExcluded ?? []).filter((id) => !live.has(id));
+  if (!gone.length && !stale.length && !staleOnEbay.length) return false;
+  a.itemIds = a.itemIds.filter((id) => live.has(id));
+  a.gone = [...new Set([...(a.gone ?? []), ...gone])].slice(-200);
+  a.excluded = a.excluded.filter((id) => live.has(id));
+  if (s.ebayExcluded) s.ebayExcluded = s.ebayExcluded.filter((id) => live.has(id));
+  return true;
+}
+
+/** The to-do when orders after "I've done this" came with no discount, or null. Marks the group confirmed when one did. */
+export function checkOnEbay(s: BundleState, orders: OrderLike[], now: number): TodoInput | null {
+  const a = s.active;
+  if (!a) return null;
+  const { discounted, plain } = bundleEvidence(a, orders);
+  const lastFor = Math.max(-Infinity, ...discounted.map((o) => o.created_at));
+  if (discounted.length && (a.confirmedAt ?? 0) < lastFor) a.confirmedAt = lastFor;
+  const against = plain.filter((o) => o.created_at > lastFor);
+  if (!against.length) return null;
+  const date = new Date(a.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/London" });
+  return {
+    code: BUNDLE_OFF_TODO,
+    kind: "you",
+    itemId: null,
+    itemTitle: null,
+    subject: "bundles",
+    title: "The bundle discount looks off on eBay",
+    detail: [
+      `${count(against.length, "order", "orders")} of several "${a.name}" listings since you set it on ${date} came with no bundle discount.`,
+      `Open eBay's Bundle discounts page (${BUNDLE_URL}) and check that bundle discounts are on, the percentages are set, and these listings aren't selected under "Exclude listings".`,
+      "Tap Done once it's right. Dismiss if those buyers bought separately, not in one go.",
+    ].join("\n"),
+    fingerprint: against.map((o) => o.order_id ?? String(o.created_at)).sort().join(",").slice(0, 2000),
+  };
 }
 
 const remember = (s: BundleState, x: Suggestion | null) => {
@@ -523,14 +645,19 @@ export async function reviewBundles(env: Env, now = Date.now(), api?: MessagesAp
     }
   }
   // Read again after the call: the seller may have changed something meanwhile.
-  const { s, live, orders } = await context(env, now);
+  const { s, live, orders, docs } = await context(env, now);
+  dropGone(s, live);
   s.groups = mergeGroups(s, found, ruleGroups(items, now), now);
   if (found) s.claudeAt = now;
   s.snoozed = Object.fromEntries(Object.entries(s.snoozed).filter(([, t]) => t > now));
+  s.prompted = Object.fromEntries(Object.entries(s.prompted ?? {}).filter(([id, t]) => live.has(id) && now - t < PROMPT_DAYS * DAY));
+  const off = checkOnEbay(s, docs, now);
   const x = suggest(s, live, orders, now);
   remember(s, x);
   await save(env, s);
-  await env.store.todos.sync("bundles", { codes: [BUNDLE_TODO] }, x ? [bundleTodo(x)] : [], now);
+  const titleOf = (id: string) => live.get(id)?.title ?? id;
+  await env.store.todos.sync("bundles", { codes: [BUNDLE_TODO] }, x ? [bundleTodo(x, titleOf)] : [], now);
+  await env.store.todos.sync("bundles", { codes: [BUNDLE_OFF_TODO] }, off ? [off] : [], now);
   return `${count(s.groups.length, "group", "groups")}${s.active ? `, "${s.active.name}" active` : ""}, ${x ? `suggests: ${x.action} "${x.name}"` : "nothing to change"}${note}`;
 }
 
@@ -548,7 +675,9 @@ export async function confirmBundle(env: Env, key: string, by: string, now = Dat
   if (!x) return false;
   const same = s.active != null && x.action === "update" && s.active.groupId === x.groupId;
   if (s.active && !same) s.history = [{ name: s.active.name, itemIds: s.active.itemIds, tiers: s.active.tiers, from: s.active.since, to: now, orders }, ...s.history].slice(0, 50);
-  s.active = x.action === "off" ? null : { groupId: x.groupId, name: x.name, source: x.source, itemIds: x.itemIds, tiers: x.tiers, excluded: x.exclude, since: same ? s.active!.since : now, updatedAt: now, by };
+  const keep = same ? { gone: s.active!.gone } : {};
+  s.active = x.action === "off" ? null : { groupId: x.groupId, name: x.name, source: x.source, itemIds: x.itemIds, tiers: x.tiers, excluded: x.exclude, since: same ? s.active!.since : now, updatedAt: now, by, confirmedAt: null, ...keep };
+  if (x.action !== "off") s.ebayExcluded = x.exclude;
   s.chosen = null;
   s.offered = [];
   await save(env, s);
@@ -573,8 +702,75 @@ export async function snoozeBundle(env: Env, key: string, now = Date.now()): Pro
 export const bundleTodoClosed = (env: Env, fingerprint: string, action: "done" | "dismiss", by: string, now = Date.now()) =>
   action === "done" ? confirmBundle(env, fingerprint, by, now) : snoozeBundle(env, fingerprint, now);
 
+/**
+ * Done and Dismiss on any bundle to-do. A new listing's: Done, it's excluded on eBay; Dismiss, it stays in the
+ * discount and joins the running group. The "looks off" one only closes.
+ */
+export async function bundleTodoAction(env: Env, todo: { code: string; item_id: string | null; fingerprint: string }, action: "done" | "dismiss", by: string, now = Date.now()): Promise<boolean> {
+  if (todo.code === BUNDLE_TODO) return bundleTodoClosed(env, todo.fingerprint, action, by, now);
+  if (todo.code !== BUNDLE_NEW_TODO || !todo.item_id) return false;
+  const s = await load(env);
+  const id = todo.item_id;
+  if (s.prompted) delete s.prompted[id];
+  const a = s.active;
+  if (a && `${a.groupId}:${id}` === todo.fingerprint) {
+    if (action === "done") {
+      if (!a.excluded.includes(id)) a.excluded.push(id);
+      s.ebayExcluded = [...new Set([...(s.ebayExcluded ?? a.excluded), id])];
+    } else if (!a.itemIds.includes(id)) a.itemIds.push(id);
+  }
+  await save(env, s);
+  return true;
+}
+
+/**
+ * A new listing just went live (an approved create_listing). eBay puts new listings in the bundle discount by
+ * default, so while a group runs, ask now whether to exclude it rather than wait for the nightly run.
+ */
+export async function bundleNewListing(env: Env, itemId: string, title: string, now = Date.now()): Promise<boolean> {
+  const s = await load(env);
+  const a = s.active;
+  if (!a || a.itemIds.includes(itemId) || a.excluded.includes(itemId)) return false;
+  const family = FAMILIES.find(([n]) => n === a.name)?.[1];
+  const related = family ? family.test(title) : false;
+  s.prompted = { ...(s.prompted ?? {}), [itemId]: now };
+  await save(env, s);
+  await env.store.todos.sync(
+    "bundles",
+    { codes: [BUNDLE_NEW_TODO], itemIds: [itemId] },
+    [
+      {
+        code: BUNDLE_NEW_TODO,
+        kind: "you",
+        itemId,
+        itemTitle: title,
+        title: `New listing in the bundle discount: exclude it?`,
+        detail: [
+          `It went live while "${a.name}" has the bundle discount, and eBay puts new listings in the discount by default.`,
+          related ? `It looks like it belongs with "${a.name}", so keeping it in may help.` : `It isn't one of "${a.name}", so it's usually best excluded.`,
+          `To exclude it: open eBay's Bundle discounts page (${BUNDLE_URL}), open "Exclude listings", select it and save. Then tap Done.`,
+          `To keep it in the discount, tap Dismiss: it joins the group.`,
+        ].join("\n"),
+        fingerprint: `${a.groupId}:${itemId}`,
+      },
+    ],
+    now,
+  );
+  return true;
+}
+
+/** After an approved create_listing went live: its eBay item number from the draft, then bundleNewListing. */
+export async function bundleOnPublish(env: Env, p: { payload: string }, now = Date.now()): Promise<boolean> {
+  const a = JSON.parse(p.payload);
+  const d = typeof a.draftId === "string" ? await env.store.drafts.get(a.draftId) : null;
+  const itemId = d?.item_id ? String(d.item_id) : null;
+  if (!itemId) return false;
+  return bundleNewListing(env, itemId, String(a.title ?? d?.listing?.title ?? itemId), now);
+}
+
 async function view(env: Env, now: number) {
   const { s, items, live, orders, splits } = await context(env, now);
+  const gone = a0Gone(s, live);
   // Before the first nightly run, the rules' groups stand in.
   const first = !s.groups.length;
   if (first) s.groups = mergeGroups(s, null, ruleGroups(items, now), now);
@@ -590,13 +786,17 @@ async function view(env: Env, now: number) {
   const reach = a ? reachable(a.tiers, still) : [];
   return {
     listings: items.map((i) => ({ ...part(i), unfit: unfit(i) })),
-    active: a && { groupId: a.groupId, name: a.name, since: a.since, days: Math.floor((now - a.since) / DAY), by: a.by, tiers: reach, unreachable: a.tiers.filter((t) => !reach.includes(t)), orders, items: still.map(part), sold: a.itemIds.filter((id) => !live.has(id)).length, examples: examples(still, reach), minDays: MIN_ACTIVE_DAYS },
-    suggestion: x && { ...x, title: title(x), guide: guide(x), examples: examples(present(x.itemIds), x.tiers) },
+    active: a && { groupId: a.groupId, name: a.name, since: a.since, days: Math.floor((now - a.since) / DAY), by: a.by, tiers: reach, unreachable: a.tiers.filter((t) => !reach.includes(t)), orders, items: still.map(part), sold: gone, examples: examples(still, reach), minDays: MIN_ACTIVE_DAYS, confirmedAt: a.confirmedAt ?? null, reviewDays: REVIEW_DAYS },
+    suggestion: x && { ...x, title: title(x), guide: guide(x, (id) => live.get(id)?.title ?? id), examples: examples(present(x.itemIds), x.tiers) },
+    link: BUNDLE_URL,
     groups: s.groups.map((g) => shape(evaluate(g, live))).sort((p, q) => q.score - p.score),
     history: s.history,
     splits,
   };
 }
+
+/** Listings of the running group that sold or ended, whether or not the nightly run has dropped them yet. */
+const a0Gone = (s: BundleState, live: Map<string, unknown>) => (s.active ? new Set([...(s.active.gone ?? []), ...s.active.itemIds.filter((id) => !live.has(id))]).size : 0);
 
 export type BundlesView = Awaited<ReturnType<typeof view>>;
 

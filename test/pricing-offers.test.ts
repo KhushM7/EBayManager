@@ -83,6 +83,26 @@ describe("price proposals come from the engine", () => {
     const [p] = await e.store.proposals.listByStatus("pending", "asc");
     expect(p!.reason).toMatch(/Engine: compete, recommended £40.00/);
   });
+
+  it("files short points with it: the reason once, the engine's market, options and confidence", async () => {
+    const e = env();
+    await seedSnapshot(e.store, Date.now(), [{ item_id: "111", price: 44 }]);
+    await record(e, decision({ market: "12 sold in this condition at £38.00–£52.00" }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    await tools.find((t) => t.name === "propose_price_change")!.run(e, { item_id: "111", new_price: 40, reason: "Sales clear at £44.00." });
+    vi.unstubAllGlobals();
+    const [p] = await e.store.proposals.listByStatus("pending", "asc");
+    // The reason only repeated the engine: it's written once in the record, and the point falls back to the strategy.
+    expect(p!.reason!.match(/Sales clear at £44\.00/g)).toHaveLength(1);
+    expect(JSON.parse(p!.payload).brief).toEqual({
+      change: "£44.00 → £40.00 (−9%)",
+      why: ["Priced to sell against what's selling now"],
+      market: "12 sold in this condition at £38.00–£52.00",
+      options: ["£36.50", "£40.00 (recommended)", "£43.50"],
+      confidence: 60,
+      details: "Sales clear at £44.00.",
+    });
+  });
 });
 
 describe("nightly price review", () => {

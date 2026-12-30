@@ -10,6 +10,8 @@ import { snapshotListings } from "./snapshot";
 import { PROPOSAL_TTL_DAYS } from "./rules";
 import { newProposalId } from "./store/proposals";
 import { signDecision, verifyDecision } from "./links";
+import { bundleOnPublish } from "./bundles";
+import type { Brief } from "./brief";
 
 export type ProposalKind =
   | "price"
@@ -43,14 +45,22 @@ export interface Proposal {
 /** Records a proposal. While WRITE_MODE is off it is a dry run that can never be applied. */
 export async function createProposal(
   env: Env,
-  p: { kind: ProposalKind; itemId?: string; payload: unknown; reason?: string; /** Lapses sooner than usual, as a buyer's offer does. */ expiresAt?: number | null },
+  p: {
+    kind: ProposalKind;
+    itemId?: string;
+    payload: unknown;
+    reason?: string;
+    /** The short version for the Inbox and the push (src/brief.ts), kept on the payload; without one it's read from the reason. */
+    brief?: Brief;
+    /** Lapses sooner than usual, as a buyer's offer does. */ expiresAt?: number | null;
+  },
 ): Promise<Proposal> {
   const now = Date.now();
   const row: Proposal = {
     id: newProposalId(p.itemId ?? null),
     kind: p.kind,
     item_id: p.itemId ?? null,
-    payload: JSON.stringify(p.payload),
+    payload: JSON.stringify(p.brief && p.payload && typeof p.payload === "object" ? { ...p.payload, brief: p.brief } : p.payload),
     reason: p.reason ?? null,
     status: "pending",
     dry_run: env.WRITE_MODE === "approval" ? 0 : 1,
@@ -149,6 +159,12 @@ async function refreshAfterChange(env: Env, kind: string) {
   await snapshotListings(env).catch(swallow(env, "listings.refresh_failed"));
 }
 
+/** A new listing just went live: while a bundle discount runs, ask now whether to exclude it (src/bundles.ts). */
+async function afterApplied(env: Env, id: string) {
+  const p = await getProposal(env, id).catch(() => null);
+  if (p?.kind === "create_listing") await bundleOnPublish(env, p).catch(swallow(env, "bundles.new_listing_failed", { proposalId: id }));
+}
+
 /** Applies proposals approved while writes were paused. Run when writes resume. */
 export async function applyApproved(env: Env): Promise<{ id: string; result: string }[]> {
   const approved = (await env.store.proposals.listWhere([
@@ -162,6 +178,7 @@ export async function applyApproved(env: Env): Promise<{ id: string; result: str
       await env.store.proposals.setOutcome(id, { status: "applied", result });
       out.push({ id, result });
       await refreshAfterChange(env, "revise");
+      await afterApplied(env, id);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (!(e instanceof WriteRefused)) {
@@ -259,6 +276,8 @@ export async function retryFailed(env: Env, todo: { code: string; item_id: strin
     itemId: p.item_id,
     payload: { ...a, oldPrice, retryOf: p.id },
     reason: [p.reason, "Filed again after eBay refused it."].filter(Boolean).join("\n"),
+    // The refused label's points, saying it's a second try; an older label without points is read from the reason.
+    ...(a.brief ? { brief: { ...a.brief, why: [...(a.brief.why ?? []).slice(0, 1), "Filed again after eBay refused it"] } } : {}),
   });
   await log(env, "info", "gate.retry_filed", { itemId: p.item_id, proposalId: row.id, detail: `again for ${p.id}` });
   return { id: row.id };
@@ -348,6 +367,7 @@ export async function decide(env: Env, id: string, decision: "approve" | "reject
     const result = await ebayWrite(env, id);
     await env.store.proposals.setOutcome(id, { status: "applied", result });
     await refreshAfterChange(env, p.kind);
+    await afterApplied(env, id);
     await clearWriteFailure(env, p, now);
     return result;
   } catch (e) {

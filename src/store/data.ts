@@ -238,6 +238,15 @@ export function listingsRepo(docs: DocStore) {
         ],
         fields: ["taken_at", "price", "quantity_available", "watch_count"],
       }),
+    /** One listing's snapshots (watchers, price) and nightly traffic since a time, oldest first: what changed day to day. */
+    async history(itemId: string, since: number): Promise<{ snapshots: { taken_at: number; watch_count: number; price: number }[]; traffic: { taken_at: number; views_7d: number; impressions_7d: number }[] }> {
+      const rows = await docs.query<any>(L, { pk: itemId, where: [{ f: "type", op: "in", v: ["snapshot", "traffic"] }, { f: "taken_at", op: ">=", v: since }] });
+      const sorted = rows.sort((a, b) => a.taken_at - b.taken_at);
+      return {
+        snapshots: sorted.filter((d) => d.type === "snapshot").map((d) => ({ taken_at: d.taken_at, watch_count: d.watch_count ?? 0, price: d.price })),
+        traffic: sorted.filter((d) => d.type === "traffic").map((d) => ({ taken_at: d.taken_at, views_7d: d.views_7d ?? 0, impressions_7d: d.impressions_7d ?? 0 })),
+      };
+    },
     async writeTraffic(takenAt: number, rows: { itemId: string; views: number; impressions: number }[]) {
       for (const r of rows) {
         await docs.upsert(L, { id: `t:${pad13(takenAt)}`, pk: r.itemId, type: "traffic", item_id: r.itemId, taken_at: takenAt, views_7d: r.views, impressions_7d: r.impressions });
@@ -689,10 +698,41 @@ export function soldDataRepo(docs: DocStore) {
       const d = await docs.get<any>("cache", id, id);
       return d && d.fetched_at > minFetchedAt ? d.sales : null;
     },
+    /** A cached search with when it was fetched, however old (the nightly compares it with the last price check). */
+    async cacheEntry(key: string): Promise<{ fetched_at: number; sales: string } | null> {
+      const id = await docIds.solddata(key);
+      const d = await docs.get<any>("cache", id, id);
+      return d ? { fetched_at: d.fetched_at, sales: d.sales } : null;
+    },
     async cachePut(key: string, provider: string, fetchedAt: number, sales: string, ttlDays: number) {
       const id = await docIds.solddata(key);
       await docs.upsert("cache", { id, pk: id, type: "solddata", key, provider, fetched_at: fetchedAt, sales, ttl: ttlDays * 86_400 });
     },
+  };
+}
+
+// --- The daily summary (container jobs, partition "summary"): one document per night, kept 120 days ---
+
+export function summariesRepo(docs: DocStore) {
+  const J = "jobs" as const;
+  const PK = "summary";
+  return {
+    /** Saves a night's summary; a second run the same day replaces it. `day` is YYYY-MM-DD. */
+    async put<T extends { day: string; at: number }>(s: T) {
+      await docs.upsert(J, { ...s, id: `summary:${s.day}`, pk: PK, type: "daily_summary", created_at: s.at, ttl: 120 * 86_400 });
+    },
+    get: async <T>(day: string): Promise<T | null> => {
+      const d = await docs.get<any>(J, `summary:${day}`, PK);
+      if (!d) return null;
+      const { created_at, ...rest } = strip(d);
+      return rest as T;
+    },
+    /** The newest summaries first. */
+    recent: async <T>(limit = 1): Promise<T[]> =>
+      (await docs.query<any>(J, { pk: PK, where: [{ f: "type", op: "=", v: "daily_summary" }], orderBy: ["created_at", "desc"], limit })).map((d) => {
+        const { created_at, ...rest } = strip(d);
+        return rest as T;
+      }),
   };
 }
 

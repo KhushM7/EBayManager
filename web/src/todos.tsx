@@ -4,6 +4,7 @@ import { api, SignedOut, type Me } from "./api";
 import { ago } from "./format";
 import { useSeen } from "./history";
 import { EASE_OUT, Icons, item, list } from "./ui";
+import { TodayCard } from "./today";
 
 // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. Each leads with what to do.
 // Answers are saved as the owner's facts; "Let Claude draft" runs the listing review, whose changes come back as
@@ -243,8 +244,12 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
   useEffect(() => {
     load();
   }, []);
-  if (!rows?.length) return null;
+  // Last night's summary leads the Inbox, to-dos or not (web/src/today.tsx).
+  const today = <TodayCard me={me} onSignedOut={onSignedOut} />;
+  if (!rows?.length) return <>{today}</>;
   return (
+    <>
+    {today}
     <section aria-label="Suggestions">
       <h2 class="inbox-sub flex items-center gap-2">
         <Icons.sparkles size={18} class="text-accent" /> Your assistant suggests
@@ -257,5 +262,6 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
         </AnimatePresence>
       </motion.ol>
     </section>
+    </>
   );
 }

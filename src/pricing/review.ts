@@ -34,7 +34,7 @@ export const MARKET_MOVED = 0.1;
 export async function reviewPrices(
   env: Env,
   now = Date.now(),
-  opts: { all?: boolean; limit?: number; out?: ReviewOut; /** The sales ladder (src/ladder.ts): each listing's rung tonight. */ ladder?: Map<string, { rung: string; why: string }> } = {},
+  opts: { all?: boolean; limit?: number; out?: ReviewOut; /** The sales ladder (src/ladder.ts): each listing's rung tonight. */ ladder?: Map<string, { rung: string; why: string }>; /** Re-priced tonight whatever their last check's age (new sold comparables: src/triggers.ts). */ due?: Set<string> } = {},
 ): Promise<string> {
   // The latest snapshot set, minus listings with a pending price change (unless all) or one applied in the
   // last 7 days, oldest engine check first.
@@ -53,12 +53,13 @@ export async function reviewPrices(
   const results = (await env.store.listings.latestSet())
     .filter((s) => !held.has(s.item_id) && !recentlyChanged.has(s.item_id))
     .map((s) => ({ item_id: s.item_id, title: s.title, price: s.price, last_check: lastCheck.get(s.item_id) ?? null }))
-    .sort((a, b) => (a.last_check ?? 0) - (b.last_check ?? 0));
+    // Listings a trigger made due come first, then the oldest check.
+    .sort((a, b) => (opts.due?.has(a.item_id) ? -1 : (a.last_check ?? 0)) - (opts.due?.has(b.item_id) ? -1 : (b.last_check ?? 0)));
   // Re-priced after 6 days, counted in nights: a check made at about this time 6 nights ago is due, even if
   // tonight's run starts a few seconds earlier than that one did. A listing whose sales-ladder step tonight is the
   // price is re-priced whatever the age of its last check.
   const due = results
-    .filter((r) => opts.all || !r.last_check || now - r.last_check > REPRICE_AFTER_MS || opts.ladder?.get(r.item_id)?.rung === "price")
+    .filter((r) => opts.all || !r.last_check || now - r.last_check > REPRICE_AFTER_MS || opts.ladder?.get(r.item_id)?.rung === "price" || opts.due?.has(r.item_id))
     .slice(0, opts.limit ?? PRICED_PER_NIGHT);
   const propose = tools.find((t) => t.name === "propose_price_change")!;
   let proposed = 0;

@@ -31,6 +31,7 @@ import { allowances, checkAllowances, setClaudeCredit } from "./allowance";
 import { ebayNeedsReconnect, serviceStatuses } from "./services";
 import { lastRuns } from "./monitor";
 import { handlePhotoAi } from "./imageai";
+import { SUMMARY_PUSH_KEY, type DailySummary } from "./summary";
 
 // JSON API for the dashboard. Everything except sign-in needs a signed-in person (docs/security.md); some
 // actions are owner-only. Sign-in failures are rate-limited per network.
@@ -295,6 +296,18 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   if (offers) return offers;
 
   if (path === "/inbox/poll" && method === "POST") return json(await pollInbox(env));
+
+  // The daily summary (src/summary.ts): the latest night's, for the Inbox's Today card, and its optional notification.
+  if (path === "/summary" && method === "GET") {
+    const [summary] = await env.store.summaries.recent<DailySummary>(1);
+    return json({ summary: summary ?? null, push: (await env.store.kv.get(SUMMARY_PUSH_KEY)) === "1" });
+  }
+  if (path === "/summary/push" && method === "POST") {
+    if (!owner) return ownerOnly();
+    const on = (await body(request)).on === true;
+    await env.store.kv.set(SUMMARY_PUSH_KEY, on ? "1" : "0");
+    return json({ push: on });
+  }
 
   if (path === "/push/subscribe" && method === "POST") {
     const { subscription } = await body(request);

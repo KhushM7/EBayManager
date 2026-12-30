@@ -252,13 +252,22 @@ export function briefText(b: Brief, extra: string[] = []): string {
 
 /**
  * A to-do's detail as points: one per line, or per sentence for a single long paragraph. The first few are shown;
- * the rest go behind "Details". Raw diagnostics (after the marker) stay separate and whole.
+ * the rest go behind "Details". Raw diagnostics (after the marker) stay separate and whole. Lines starting with
+ * WARNING_MARK come out as `warnings`, shown first as a callout in the Inbox.
  */
-export function todoPoints(detail: string, mark = "--- diagnostics ---", show = 3): { points: string[]; more: string[]; diagnostics: string | null } {
+export const WARNING_MARK = "\u26a0 ";
+export function todoPoints(
+  detail: string,
+  mark = "--- diagnostics ---",
+  show = 3,
+): { points: string[]; more: string[]; diagnostics: string | null; warnings?: string[] } {
   const cut = detail.indexOf(mark);
-  const words = cut >= 0 ? detail.slice(0, cut) : detail;
+  const raw = cut >= 0 ? detail.slice(0, cut) : detail;
   const diagnostics = cut >= 0 ? detail.slice(cut + mark.length).trim() || null : null;
+  const isWarning = (l: string) => l.trim().startsWith(WARNING_MARK.trim());
+  const warnings = raw.split("\n").filter(isWarning).map((l) => l.trim().slice(WARNING_MARK.trim().length).trim()).filter(Boolean);
+  const words = raw.split("\n").filter((l) => !isWarning(l)).join("\n");
   const lines = words.split("\n").map((l) => l.trim()).filter(Boolean);
   const all = lines.length > 1 ? [...new Set(lines)] : sentences(words);
-  return { points: all.slice(0, show), more: all.slice(show), diagnostics };
+  return { points: all.slice(0, show), more: all.slice(show), diagnostics, ...(warnings.length ? { warnings } : {}) };
 }

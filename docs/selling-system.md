@@ -192,8 +192,12 @@ eBay's Bundle discounts give a buyer a percentage off for buying 2, 3 or 4+ of t
 listing stays separate. The app picks **one group of related listings** at a time (games for one console, a
 microphone and its stand), works out safe percentages, and tells the owner exactly what to set on eBay, because eBay
 has no API for it. Every item at every tier must still leave the owner at or above the floor, and a group worth
-under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, the app
-suggests swapping to the next best group or switching bundle discounts off.
+under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, or brings no
+order of several items in four weeks, the app suggests swapping to the next best group or switching bundle discounts
+off. Orders confirm the setting on eBay, the steps link straight to eBay's page and name only what changes, and a
+new listing is asked about as it goes live. The app sets no combined postage rule: almost every listing is on eBay
+Simple Delivery, which eBay combines in one checkout by itself (its help lists Simple Delivery items as not eligible
+for combined postage rules), and the two that aren't are large items.
 
 ### The whole loop
 
@@ -399,7 +403,12 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Left out | Spares or repair, sold out, and collection-only mixed with posted items | `src/bundles.ts` (`unfit`) |
 | Percentages | Multiples of 5: 5, 10, 15 for 2, 3, 4+ items; 10, 15, 20 when the group is slow (median 45+ days listed, fewer than 3 watchers each) or cheap (median under £10); never more than 25% | `src/bundles.ts` (`tiersFor`) |
 | Safe for every item | At or above the floor after eBay's buyer fee, and no more than 15% under the engine's quicker price (or 20% under today's price when the engine isn't sure) | `src/bundles.ts` (`maxPercent`), `src/buyerfee.ts` |
-| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders; after 28 days with no such orders the active group counts 30% less and any better group wins | `src/bundles.ts` |
+| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders | `src/bundles.ts` |
+| Retire a group that isn't working | 28 days active with no multi-item order: swap to the best other group, or turn bundle discounts off when none is ready; the owner confirms | `src/bundles.ts` (`REVIEW_DAYS`) |
+| Sold or ended listings in the running group | Dropped from it quietly, no to-do; their orders still count | `src/bundles.ts` (`dropGone`) |
+| The manual step | A link straight to eBay's Bundle discounts page; only the listings to select or unselect once the app knows eBay's exclude list | `src/bundles.ts` (`BUNDLE_URL`, `guide`) |
+| A new listing while a group runs | Asked at once (Inbox to-do): exclude it, or keep it in and add it to the group | `src/bundles.ts` (`bundleNewListing`) |
+| Is it set on eBay? | A multi-item order from the group with a discount confirms it; such orders without one after "I've done this" (a day's grace) file a to-do | `src/bundles.ts` (`bundleEvidence`) |
 | A dismissed group | Stays dismissed for a year | `src/bundles.ts` |
 | "Not now" | Waits two weeks | `src/bundles.ts` |
 | Worth splitting a bundle | Its parts come to at least 15% + £5 more apart (less £1 a listing) | `src/bundles.ts` |
@@ -420,22 +429,8 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Listing facts | Never assumed: every fact has a source (the photo, the owner, or a cited manufacturer page) | `src/drafts.ts`, `src/specs.ts` |
 | Photo edits | Clean up around the item; never change the item itself | `src/drafts.ts` (`ALLOWED_EDITS`) |
 | Postage size on publishing | A posted item (not collection only or courier) needs a postage size before it can be sent for approval | `src/newlisting.ts` |
+| Simple Delivery switch | Once live, one ordinary to-do (Done or Dismiss): switch to Simple Delivery in Seller Hub at the named package size, with a red warning that a smaller size means paying the difference | `src/newlisting.ts` (`simpleDeliveryTodo`) |
 | Buyer's fee (for showing what buyers pay, and taken back out of Trawl's sold prices) | 10p + 7% of the first £20 + 4% to £300 + 2% to £4,000 | `src/buyerfee.ts` |
-
-### Postage size check
-
-Live listings are checked so a parcel never goes out on a letter's postage. Details in
-[listing-assistant.md](listing-assistant.md#postage-size-check).
-
-| Rule | Value | Where |
-| --- | --- | --- |
-| Compared | The listing's postage size on eBay against the item's packed size (confirmed in the Inbox, else New listing's parcel, else the item's own size as a lower bound) | `src/postagecheck.ts` |
-| Royal Mail limits | Letter 24 x 16.5 x 0.5 cm, 100 g; Large letter 35.3 x 25 x 2.5 cm, 750 g; Small parcel 45 x 35 x 16 cm, 2 kg; Medium parcel 61 x 46 x 46 cm, 20 kg | `src/postagecheck.ts` (`TIER_LIMITS`) |
-| Too small | A to-do with one notification, which stays until eBay shows a size that fits or a packed size that fits is confirmed (it can't be dismissed) | `src/postagecheck.ts` |
-| Size unknown | "Check the postage size" for listings from the last 14 days, with one notification, kept the same way | `src/postagecheck.ts` (`NEW_DAYS`) |
-| Two or more sizes too big | An ordinary to-do that can be dismissed | `src/postagecheck.ts` |
-| How often | Every 15 minutes: open to-dos every run; listings under 2 days old hourly, then every 6 hours to 14 days, then daily; at most 10 eBay reads a run | `src/postagecheck.ts` (`POSTAGE_SCHEDULE`) |
-| Changes to eBay | None: the owner or a manager fixes the size on eBay | `src/postagecheck.ts` |
 
 ### Rules the owner can edit in the app
 

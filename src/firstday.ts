@@ -17,7 +17,6 @@ import { push } from "./notify";
 import { inputFromItem, postageOf, type PriceResult } from "./pricing/engine";
 import { reviewPrices } from "./pricing/review";
 import { proposePromotions, researchPromotion, type ListingPromotion } from "./promotion";
-import { checkPostageItems } from "./postagecheck";
 import { proposeAndNotify } from "./proposals";
 import { RETURNS } from "./rules";
 import { snapshotListings } from "./snapshot";
@@ -520,10 +519,6 @@ export async function runFirstDayAudit(env: Env, opts: { relearnStyle?: boolean 
     }
     return `${listings.length} checked`;
   });
-
-  // 4b. Postage sizes against the items' sizes (src/postagecheck.ts), from the listings already read: a size too
-  // small becomes a to-do that stays until eBay shows one that fits.
-  await stepRun(steps, "postage", async () => (await checkPostageItems(env, items, at)).summary);
 
   // 5. Sold history: imported sales and eBay's orders (the store), with listing dates where known.
   let sold = soldSummary([]);

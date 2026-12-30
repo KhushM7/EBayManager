@@ -1641,7 +1641,7 @@ function PostageStep(props: {
               <div class="evidence text-sm">
                 <p class="font-semibold">After it's listed: switch it to Simple Delivery</p>
                 <p class="mt-1">
-                  eBay doesn't let apps set Simple Delivery, so it goes live with the postage below. You'll get a to-do in the Inbox: in Seller Hub, Edit the listing, choose <strong>Buyer pays postage</strong>, then <strong>{sized}</strong>. If eBay recommends a different size there, use eBay's.
+                  eBay doesn't let apps set Simple Delivery, so it goes live with the postage below. You'll get a to-do in the Inbox: in Seller Hub, Edit the listing, then Delivery, <strong>Simple Delivery</strong>, package size <strong>{sized}</strong>.
                 </p>
               </div>
             )}

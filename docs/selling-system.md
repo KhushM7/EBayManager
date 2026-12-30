@@ -166,8 +166,11 @@ eBay's Bundle discounts give a buyer a percentage off for buying 2, 3 or 4+ of t
 listing stays separate. The app picks **one group of related listings** at a time (games for one console, a
 microphone and its stand), works out safe percentages, and tells the owner exactly what to set on eBay, because eBay
 has no API for it. Every item at every tier must still leave the owner at or above the floor, and a group worth
-under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, the app
-suggests swapping to the next best group or switching bundle discounts off.
+under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, or brings no
+order of several items in four weeks, the app suggests swapping to the next best group or switching bundle discounts
+off. Orders confirm the setting on eBay, the steps link straight to eBay's page and name only what changes, and a
+new listing is asked about as it goes live. A **combined postage rule** goes with it (so two items don't pay postage
+twice): the app reads the rules nightly and proposes one for approval when it's missing or poor.
 
 ### The whole loop
 
@@ -211,7 +214,7 @@ says so. File paths are relative to the repository root.
 | Rule | Value | Where |
 | --- | --- | --- |
 | Every change to eBay is a proposal a person approves | Always | `src/ebay/write.ts` (`ebayWrite`) |
-| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote`, `photos` | `src/rules.ts` (`LOCKED_KINDS`) |
+| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote`, `photos`, `combined_postage` | `src/rules.ts` (`LOCKED_KINDS`) |
 | A person's own photo edit to a live listing | Filed and approved by the same tap; only the photos are sent | `src/listingphotos.ts` |
 | A pending proposal, and its signed approval links, expire after | 7 days | `src/rules.ts` (`PROPOSAL_TTL_DAYS`) |
 | One pending price, edit or ad proposal per listing; a newer one replaces the older | Always | `src/proposals.ts` |
@@ -372,7 +375,13 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Left out | Spares or repair, sold out, and collection-only mixed with posted items | `src/bundles.ts` (`unfit`) |
 | Percentages | Multiples of 5: 5, 10, 15 for 2, 3, 4+ items; 10, 15, 20 when the group is slow (median 45+ days listed, fewer than 3 watchers each) or cheap (median under £10); never more than 25% | `src/bundles.ts` (`tiersFor`) |
 | Safe for every item | At or above the floor after eBay's buyer fee, and no more than 15% under the engine's quicker price (or 20% under today's price when the engine isn't sure) | `src/bundles.ts` (`maxPercent`), `src/buyerfee.ts` |
-| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders; after 28 days with no such orders the active group counts 30% less and any better group wins | `src/bundles.ts` |
+| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders | `src/bundles.ts` |
+| Retire a group that isn't working | 28 days active with no multi-item order: swap to the best other group, or turn bundle discounts off when none is ready; the owner confirms | `src/bundles.ts` (`REVIEW_DAYS`) |
+| Sold or ended listings in the running group | Dropped from it quietly, no to-do; their orders still count | `src/bundles.ts` (`dropGone`) |
+| The manual step | A link straight to eBay's Bundle discounts page; only the listings to select or unselect once the app knows eBay's exclude list | `src/bundles.ts` (`BUNDLE_URL`, `guide`) |
+| A new listing while a group runs | Asked at once (Inbox to-do): exclude it, or keep it in and add it to the group | `src/bundles.ts` (`bundleNewListing`) |
+| Is it set on eBay? | A multi-item order from the group with a discount confirms it; such orders without one after "I've done this" (a day's grace) file a to-do | `src/bundles.ts` (`bundleEvidence`) |
+| Combined postage rule | Each extra item posts free when typical postage is £4 or less, else a quarter of it to the 50p, at most £2.50; a rule within 50p of that is kept; at most £20 an item (gate) | `src/combinedpostage.ts`, `src/ebay/write.ts` (`combinedPlan`) |
 | A dismissed group | Stays dismissed for a year | `src/bundles.ts` |
 | "Not now" | Waits two weeks | `src/bundles.ts` |
 | Worth splitting a bundle | Its parts come to at least 15% + £5 more apart (less £1 a listing) | `src/bundles.ts` |

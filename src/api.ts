@@ -24,7 +24,7 @@ import { editStyle, getStyle, learnStyle, saveStyle } from "./style";
 import { addRule, draftRule, getRules, removeRule } from "./guidance";
 import { reviewPromotions } from "./promotion";
 import { handleDrafts } from "./drafts";
-import { BUNDLE_TODO, bundleTodoClosed, handleBundles } from "./bundles";
+import { BUNDLE_TODO_CODES, bundleTodoAction, handleBundles } from "./bundles";
 import { handleSuggestions } from "./history";
 import { fetchListingPicture } from "./ebay/pictures";
 import { allowances, checkAllowances, setClaudeCredit } from "./allowance";
@@ -431,7 +431,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     if (action === "postage") return json({ error: "This to-do isn't about a postage size" }, 400);
     if (action === "done" || action === "dismiss") {
       await env.store.todos.close(id, action === "done" ? "done" : "dismissed", user.name, now);
-      if (todo.code === BUNDLE_TODO) await bundleTodoClosed(env, todo.fingerprint, action, user.name, now);
+      if (BUNDLE_TODO_CODES.includes(todo.code)) await bundleTodoAction(env, todo, action, user.name, now);
       return json({ ok: true });
     }
     if (action === "retry") {

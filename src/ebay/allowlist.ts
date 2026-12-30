@@ -38,6 +38,8 @@ const REST: { method: string; prefix: string }[] = [
   { method: "GET", prefix: "/commerce/message/v1/conversation" },
   // Media API getImage: a listing photo's eBay address and expiry, after the gate uploaded it.
   { method: "GET", prefix: "/commerce/media/v1_beta/image/" },
+  // Account API v2 getCombinedShippingRules (2026-12-30): the account's combined postage rules, read nightly.
+  { method: "GET", prefix: "/sell/account/v2/combined_shipping_rules" },
 ];
 
 /**
@@ -56,6 +58,10 @@ export const REST_WRITE: { method: string; prefix: string }[] = [
   { method: "DELETE", prefix: "/sell/marketing/v1/ad_campaign/" },
   // Message API sendMessage (2026-11-24), for an approved new_message: a message the seller wrote.
   { method: "POST", prefix: "/commerce/message/v1/send_message" },
+  // Combined postage (2026-12-30), for an approved combined_postage: Account API v2 createFlatShippingRules and
+  // updateFlatShippingRules. Nothing else under combined_shipping_rules is called.
+  { method: "POST", prefix: "/sell/account/v2/combined_shipping_rules/create_flat_shipping_rules" },
+  { method: "POST", prefix: "/sell/account/v2/combined_shipping_rules/update_flat_shipping_rules" },
 ];
 
 export class CallNotAllowed extends Error {}

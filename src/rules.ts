@@ -16,6 +16,8 @@ export const LOCKED_KINDS = [
   "promote",
   // A person's own photo edit, filed and approved by the same tap in the app (src/listingphotos.ts).
   "photos",
+  // The shop's combined postage rule, and the listings it goes on (src/combinedpostage.ts).
+  "combined_postage",
 ] as const;
 
 /** A pending proposal expires after this many days, and so do its signed approval links. */

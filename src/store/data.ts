@@ -332,7 +332,8 @@ export interface OrderDoc {
   fees: number | null;
   currency: string | null;
   status: string | null;
-  items: Record<string, { title: string; quantity: number; price: number | null }>;
+  /** discount: what came off the line (src/ebay/sell.ts, lineDiscount); absent on orders read before 2026-12-30. */
+  items: Record<string, { title: string; quantity: number; price: number | null; discount?: number | null }>;
 }
 
 const safeItem = (id: string) => /^[\w-]{1,64}$/.test(id);
@@ -350,11 +351,11 @@ export interface CommitmentDoc {
 
 export function ordersRepo(docs: DocStore) {
   const O = "orders" as const;
-  const toItems = (items: { itemId: string; title: string; quantity: number; price: number | null }[]) =>
-    Object.fromEntries(items.filter((i) => safeItem(i.itemId)).map((i) => [i.itemId, { title: i.title, quantity: i.quantity, price: i.price }]));
+  const toItems = (items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[]) =>
+    Object.fromEntries(items.filter((i) => safeItem(i.itemId)).map((i) => [i.itemId, { title: i.title, quantity: i.quantity, price: i.price, ...(i.discount === undefined ? {} : { discount: i.discount }) }]));
   return {
     /** Nightly sync from eBay: totals, fees and status updated; items replaced from eBay's list. */
-    async upsertFromApi(orders: { orderId: string; createdAt: number; total: number | null; fees: number | null; currency: string | null; status: string | null; items: { itemId: string; title: string; quantity: number; price: number | null }[] }[]) {
+    async upsertFromApi(orders: { orderId: string; createdAt: number; total: number | null; fees: number | null; currency: string | null; status: string | null; items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[] }[]) {
       for (const o of orders) {
         const items = toItems(o.items);
         await mutate(docs, O, o.orderId, o.orderId, (cur) => {

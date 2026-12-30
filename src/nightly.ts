@@ -9,6 +9,7 @@ import { expireStale, holdsListing } from "./proposals";
 import { snapshotListings } from "./snapshot";
 import { learnParams } from "./pricing/learn";
 import { reviewBundles } from "./bundles";
+import { reviewCombinedPostage } from "./combinedpostage";
 import { reviewPrices, type ReviewOut } from "./pricing/review";
 import { closeStaleTodos, fileOwnPriceReminders, filePriceQuestions, lastSentence } from "./todos";
 import { checkPromotions, reviewPromotions, reviewRunningPromotions, type PromotionCheck } from "./promotion";
@@ -324,6 +325,8 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     return `${r.outcomes} outcomes, ${r.groups} groups`;
   });
   await step(steps, "bundles", async () => reviewBundles(env, at));
+  // The combined postage rule, read only; a missing or poor one becomes a proposal (src/combinedpostage.ts).
+  await step(steps, "combined_postage", async () => reviewCombinedPostage(env, at));
 
   // New-listing drafts untouched for 30 days are abandoned and their photos deleted (docs/add-listing.md).
   await step(steps, "drafts", async () => cleanUpDrafts(env, at));

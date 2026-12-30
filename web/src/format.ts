@@ -47,6 +47,12 @@ export function describe(p: Proposal): { what: string; figure: string } {
       return { what: `Offer interested buyers ${a.percent}% off`, figure: money(a.offerPrice) };
     case "policy":
       return { what: `Return policy: ${a.name ?? ""}`, figure: "" };
+    case "combined_postage": {
+      const v = Number(a.value);
+      const n = Array.isArray(a.itemIds) ? a.itemIds.length : 0;
+      const rule = a.ruleType === "EACH_ADDITIONAL_AMOUNT" ? `each extra item ${v > 0 ? `adds ${money(v)}` : "posts free"}` : a.ruleType === "EACH_ADDITIONAL_AMOUNT_OFF" ? `${money(v)} off each extra item` : `${v}% off each extra item`;
+      return { what: a.action === "attach" ? `Put the combined postage rule on ${plural(n, "listing")}` : `Combined postage: ${rule}${n ? `, on ${plural(n, "listing")}` : ""}`, figure: a.ruleType === "EACH_ADDITIONAL_PERCENT_OFF" ? `${v}%` : money(v) };
+    }
     default:
       return { what: p.kind.replace(/_/g, " "), figure: "" };
   }

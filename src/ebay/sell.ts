@@ -32,7 +32,21 @@ export interface Order {
   fees: number | null;
   currency: string | null;
   status: string | null;
-  items: { itemId: string; title: string; quantity: number; price: number | null }[];
+  /**
+   * price is eBay's lineItemCost: the price before any discount. discount is what came off the line (eBay's
+   * discountedLineItemCost, else its appliedPromotions): 0 when eBay listed none, null when it didn't say.
+   */
+  items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[];
+}
+
+/** What came off an order line, from eBay's own fields (Fulfillment API LineItem). Null when eBay didn't say. */
+export function lineDiscount(li: any): number | null {
+  const cost = li?.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null;
+  const after = li?.discountedLineItemCost?.value != null ? Number(li.discountedLineItemCost.value) : null;
+  if (cost != null && after != null && Number.isFinite(cost - after)) return Math.max(0, Math.round((cost - after) * 100) / 100);
+  if (!Array.isArray(li?.appliedPromotions)) return null;
+  const off = li.appliedPromotions.reduce((s: number, p: any) => s + (Number(p?.discountAmount?.value) || 0), 0);
+  return Math.round(off * 100) / 100;
 }
 
 export function toOrder(o: any): Order {
@@ -43,12 +57,17 @@ export function toOrder(o: any): Order {
     fees: o.totalMarketplaceFee?.value != null ? Number(o.totalMarketplaceFee.value) : null,
     currency: o.pricingSummary?.total?.currency ?? null,
     status: o.orderFulfillmentStatus ?? null,
-    items: (o.lineItems ?? []).map((li: any) => ({
-      itemId: String(li.legacyItemId ?? li.lineItemId),
-      title: String(li.title ?? ""),
-      quantity: Number(li.quantity ?? 1),
-      price: li.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null,
-    })),
+    items: (o.lineItems ?? []).map((li: any) => {
+      const discount = lineDiscount(li);
+      return {
+        itemId: String(li.legacyItemId ?? li.lineItemId),
+        title: String(li.title ?? ""),
+        quantity: Number(li.quantity ?? 1),
+        price: li.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null,
+        // Only when eBay said: an order with no word on discounts counts neither for nor against the bundle setting.
+        ...(discount == null ? {} : { discount }),
+      };
+    }),
   };
 }
 
@@ -289,4 +308,54 @@ export async function getAdRecommendations(env: Env, listingIds: string[]): Prom
     out.push(...toRecommendations(data));
   }
   return out;
+}
+
+// --- Combined postage rules (Account API v2, read only) ---
+
+export interface FlatPostageRule {
+  id: string;
+  name: string | null;
+  /** eBay's id that links this rule to a related one, when it gives one. */
+  mappedId: string | null;
+  eachAdditional: number | null;
+  amountOff: number | null;
+  percentOff: number | null;
+}
+
+export interface CombinedPostageRules {
+  /** One rule type covers all of the account's flat rules (eBay's CombinedShippingRuleTypeEnum), or null with none. */
+  flatType: string | null;
+  flat: FlatPostageRule[];
+  promotional: { type: string | null; itemCount: number | null; orderAmount: number | null; shippingCost: number | null } | null;
+  /** How long a buyer may combine unpaid purchases (CombinedPaymentPeriodEnum), as eBay has it. */
+  duration: string | null;
+}
+
+const amount = (a: any): number | null => (a?.value != null && Number.isFinite(Number(a.value)) ? Number(a.value) : null);
+
+export function toCombinedRules(body: any): CombinedPostageRules {
+  const flat = body?.flatShippingRule;
+  const promo = body?.promotionalShippingRule;
+  return {
+    flatType: flat?.combinedShippingRuleType ? String(flat.combinedShippingRuleType) : null,
+    flat: (Array.isArray(flat?.combinedShippingRules) ? flat.combinedShippingRules : [])
+      .filter((r: any) => r?.combinedShippingRuleId != null)
+      .map((r: any) => ({
+        id: String(r.combinedShippingRuleId),
+        name: r.combinedShippingRuleName ? String(r.combinedShippingRuleName) : null,
+        mappedId: r.mappedCombinedShippingRuleId != null ? String(r.mappedCombinedShippingRuleId) : null,
+        eachAdditional: amount(r.eachAdditionalAmount),
+        amountOff: amount(r.eachAdditionalAmountOffShippingCost),
+        percentOff: r.eachAdditionalPercentOffShippingCost != null && Number.isFinite(Number(r.eachAdditionalPercentOffShippingCost)) ? Number(r.eachAdditionalPercentOffShippingCost) : null,
+      })),
+    promotional: promo
+      ? { type: promo.combinedShippingRuleType ? String(promo.combinedShippingRuleType) : null, itemCount: promo.itemCount != null ? Number(promo.itemCount) : null, orderAmount: amount(promo.orderAmount), shippingCost: amount(promo.shippingCost) }
+      : null,
+    duration: body?.combinedDuration ? String(body.combinedDuration) : null,
+  };
+}
+
+/** The account's combined postage rules on this marketplace (getCombinedShippingRules; sell.account.readonly). */
+export async function getCombinedShippingRules(env: Env): Promise<CombinedPostageRules> {
+  return toCombinedRules(await sellGet(env, "/sell/account/v2/combined_shipping_rules", { watch: false }));
 }

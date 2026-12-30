@@ -8,6 +8,7 @@ import { verifyNewListing } from "./ebay/write";
 import { lookupSpecs } from "./specs";
 import { priceItem } from "./pricing/engine";
 import { proposeAndNotify } from "./proposals";
+import { briefText, changeFor, emptyBrief, type Brief } from "./brief";
 import { getStyle } from "./style";
 import { COLLECTION_OFFERED_BY_DEFAULT } from "./rules";
 import { parcelQuotes, recommendSize, sizeByCode, sizeName, SIMPLE_DELIVERY_MAX_PRICE, type Parcel } from "./postage";
@@ -705,7 +706,14 @@ export async function submitDraft(env: Env, id: string): Promise<{ draft: DraftR
   ]
     .filter(Boolean)
     .join(" ");
-  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, reason);
+  const priced = d.price!.kind === "own" ? "Your own price: nothing comparable has sold" : d.price!.kind === "adjusted" ? `Set by hand; the engine suggested £${(d.pricing?.price ?? 0).toFixed(2)}` : "The pricing engine's price";
+  const brief: Brief = {
+    ...emptyBrief(),
+    change: changeFor("create_listing", payload),
+    why: [`Draft by ${d.created_by}: ${d.category!.name}, ${d.facts!.condition}, ${d.photos.length} photos`, priced],
+    details: [d.postage!.collectionOnly ? "Collection only." : `Postage £${payload.shippingCost.toFixed(2)}${d.postage!.collectionOffered ? ", collection offered" : ""}.`, fees != null ? `eBay's listing fees: £${fees.toFixed(2)}.` : ""].filter(Boolean).join(" "),
+  };
+  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason, brief }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, briefText(brief));
   const draft = (await env.store.drafts.setStatus(id, "submitted", Date.now(), { proposal_id: out.proposalId, submitted_at: Date.now() }))!;
   return { draft, note: `${note}Sent for approval: the label is in the Inbox.` };
 }

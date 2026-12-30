@@ -10,6 +10,7 @@ import { snapshotListings } from "./snapshot";
 import { PROPOSAL_TTL_DAYS } from "./rules";
 import { newProposalId } from "./store/proposals";
 import { signDecision, verifyDecision } from "./links";
+import type { Brief } from "./brief";
 
 export type ProposalKind =
   | "price"
@@ -43,14 +44,22 @@ export interface Proposal {
 /** Records a proposal. While WRITE_MODE is off it is a dry run that can never be applied. */
 export async function createProposal(
   env: Env,
-  p: { kind: ProposalKind; itemId?: string; payload: unknown; reason?: string; /** Lapses sooner than usual, as a buyer's offer does. */ expiresAt?: number | null },
+  p: {
+    kind: ProposalKind;
+    itemId?: string;
+    payload: unknown;
+    reason?: string;
+    /** The short version for the Inbox and the push (src/brief.ts), kept on the payload; without one it's read from the reason. */
+    brief?: Brief;
+    /** Lapses sooner than usual, as a buyer's offer does. */ expiresAt?: number | null;
+  },
 ): Promise<Proposal> {
   const now = Date.now();
   const row: Proposal = {
     id: newProposalId(p.itemId ?? null),
     kind: p.kind,
     item_id: p.itemId ?? null,
-    payload: JSON.stringify(p.payload),
+    payload: JSON.stringify(p.brief && p.payload && typeof p.payload === "object" ? { ...p.payload, brief: p.brief } : p.payload),
     reason: p.reason ?? null,
     status: "pending",
     dry_run: env.WRITE_MODE === "approval" ? 0 : 1,
@@ -259,6 +268,8 @@ export async function retryFailed(env: Env, todo: { code: string; item_id: strin
     itemId: p.item_id,
     payload: { ...a, oldPrice, retryOf: p.id },
     reason: [p.reason, "Filed again after eBay refused it."].filter(Boolean).join("\n"),
+    // The refused label's points, saying it's a second try; an older label without points is read from the reason.
+    ...(a.brief ? { brief: { ...a.brief, why: [...(a.brief.why ?? []).slice(0, 1), "Filed again after eBay refused it"] } } : {}),
   });
   await log(env, "info", "gate.retry_filed", { itemId: p.item_id, proposalId: row.id, detail: `again for ${p.id}` });
   return { id: row.id };

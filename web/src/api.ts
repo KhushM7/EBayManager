@@ -1,4 +1,5 @@
 // Calls the app's /api with the session cookie. A 401 means "show sign-in".
+import type { Brief } from "./brief";
 
 export class SignedOut extends Error {}
 
@@ -38,6 +39,8 @@ export interface Proposal {
   item_price: number | null;
   payload: any;
   reason: string | null;
+  /** The short points to show (src/brief.ts); the server reads one from an older proposal's reason. */
+  brief?: Brief;
   status: string;
   dry_run: number;
   created_at: number;

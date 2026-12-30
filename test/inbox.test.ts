@@ -118,6 +118,8 @@ describe("inbox poll", () => {
     // Without an API key the replies wait for the owner to write them, and the offer gets the plain suggestion.
     const offerP = pending.find((p) => p.kind === "best_offer_response")!;
     expect(JSON.parse(offerP.payload)).toMatchObject({ action: "counter", counterPrice: 10.5, drafted: false });
+    // Its short points: the answer as the change, the plain guide's reason as the why, the fallback note apart.
+    expect(JSON.parse(offerP.payload).brief).toMatchObject({ change: expect.stringMatching(/^Counter £\d+\.\d{2} with £10\.50/), why: [expect.stringMatching(/below the asking price; meets halfway$/), "No market price for this item yet, so this is the simple guide"] });
     expect(await pollInbox(env)).toMatchObject({ questions: 0, offers: 0 });
   });
 

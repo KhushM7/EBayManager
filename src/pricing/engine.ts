@@ -371,6 +371,7 @@ export function sumOfParts(parts: ComponentResult[], postage: number, floor?: nu
       valued.map((p) => `${p.name} £${itemPrice(p, 1).toFixed(2)}`).join(", ") +
       `. One postage charge instead of ${valued.length}. No bundle premium or discount is applied until real sales of this bundle show one.` +
       (missing.length ? ` Not counted, no sales found: ${missing.map((p) => p.name).join(", ")}.` : ""),
+    market: `Sum of the parts: ${valued.map((p) => `${p.name} £${itemPrice(p, 1).toFixed(2)}`).join(", ")}`,
     confidence: Math.min(...valued.map((p) => p.decision.confidence)) * (missing.length ? 0.7 : 1),
   };
 }

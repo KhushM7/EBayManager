@@ -4,6 +4,7 @@ import { getActiveOffers, getItemOffers, getUnansweredQuestions, logCall, MAX_QU
 import { canMessage, getConversations } from "./ebay/messages";
 import { getItem } from "./ebay/trading";
 import { closeAnsweredReply, proposeAndNotify } from "./proposals";
+import { briefFor, briefText } from "./brief";
 import { currentPricing } from "./pricing/engine";
 import { answerOffer } from "./pricing/offers";
 import { withStyle } from "./style";
@@ -159,6 +160,7 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
   const plain = defaultSuggestion(o);
   let suggestion: OfferSuggestion = { ...plain, reason: `${plain.reason} No market price for this item yet, so this is the simple guide.` };
   let engine: { strategy: string; price: number | null; reservation: number } | null = null;
+  let market: string | null = null;
   if (full) suggestion = { action: "accept", counterPrice: null, message: "", reason: "Full asking price." };
   else
     try {
@@ -168,6 +170,7 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
       if (r && a) {
         suggestion = { action: a.action, counterPrice: a.counterPrice, message: "", reason: a.reason };
         engine = { strategy: r.decision.strategy, price: r.decision.price, reservation: a.reservation };
+        market = r.decision.market ?? null;
       }
       await log(env, "info", "inbox.offer_priced", { itemId: o.itemId, detail: a ? `engine: ${a.action}, reservation ${a.reservation}` : "no engine answer: simple guide" });
     } catch (err) {
@@ -196,33 +199,30 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
     await log(env, "warn", "inbox.offer_wording_failed", { itemId: o.itemId, err });
   }
   const what = s.action === "accept" ? "accept" : s.action === "decline" ? "decline" : `counter at £${Number(s.counterPrice).toFixed(2)}`;
+  const payload = {
+    itemTitle: o.itemTitle,
+    bestOfferId: o.bestOfferId,
+    buyer: o.buyer,
+    offerPrice: o.price,
+    listPrice: o.listPrice,
+    buyerMessage: o.buyerMessage,
+    expiresAt: o.expiresAt,
+    fullPrice: full,
+    floor,
+    action: s.action,
+    counterPrice: s.counterPrice,
+    message: s.message,
+    flags: s.flags,
+    drafted,
+    engine,
+  };
+  const parsed = briefFor({ kind: "best_offer_response", payload, reason: s.reason });
+  const brief = { ...parsed, market: market ?? parsed.market };
   const out = await proposeAndNotify(
     env,
-    {
-      kind: "best_offer_response",
-      itemId: o.itemId,
-      expiresAt: o.expiresAt,
-      payload: {
-        itemTitle: o.itemTitle,
-        bestOfferId: o.bestOfferId,
-        buyer: o.buyer,
-        offerPrice: o.price,
-        listPrice: o.listPrice,
-        buyerMessage: o.buyerMessage,
-        expiresAt: o.expiresAt,
-        fullPrice: full,
-        floor,
-        action: s.action,
-        counterPrice: s.counterPrice,
-        message: s.message,
-        flags: s.flags,
-        drafted,
-        engine,
-      },
-      reason: s.reason,
-    },
+    { kind: "best_offer_response", itemId: o.itemId, expiresAt: o.expiresAt, payload, reason: s.reason, brief },
     full ? `Full asking price £${o.price.toFixed(2)}: ${o.itemTitle}` : `Offer £${o.price.toFixed(2)}: ${o.itemTitle}`,
-    [`Suggested: ${what}.`, s.reason, ...s.flags.map((f) => `Note: ${f}`)].join("\n"),
+    briefText(brief, s.flags.map((f) => `Note: ${f}`)),
   );
   await log(env, "info", "inbox.offer_filed", { itemId: o.itemId, proposalId: out.proposalId, detail: `${what}${full ? ", full price" : ""}; ${out.status}` });
   return out.proposalId;

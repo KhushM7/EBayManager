@@ -4,6 +4,7 @@ import { getItem } from "./ebay/trading";
 import { DEFAULT_PARAMS, daysToSell, hazard, value, type MarketState, type SaleParams } from "./pricing/model";
 import { inputFromItem, paramsFor, type PriceResult } from "./pricing/engine";
 import { proposeAndNotify } from "./proposals";
+import { briefFor, briefText } from "./brief";
 import { r2 } from "./util";
 import { PROMOTION_RATE } from "./rules";
 
@@ -256,27 +257,19 @@ export async function proposePromotions(env: Env, found: ListingPromotion[], lad
     if (earlier.some((x) => x.status === "pending" || x.status === "approved" || (x.status === "rejected" && (x.decided_at ?? 0) > since))) continue;
     const a = p.advice;
     const title = a.action === "promote" ? `Promote at ${a.rate}%` : a.action === "lower" ? `Lower ad rate to ${a.rate}%` : "End promotion";
-    await proposeAndNotify(
-      env,
-      {
-        kind: "promote",
-        itemId: p.itemId,
-        payload: {
-          itemTitle: p.title,
-          action: a.action,
-          rate: a.rate,
-          currentRate: p.currentRate,
-          suggestedRate: p.suggestedRate,
-          ebayRecommends: p.ebayRecommends,
-          campaign: "General (cost per sale)",
-          payback: a.payback,
-          baseline: p.traffic ?? null,
-        },
-        reason: a.why,
-      },
-      `${title}: ${p.title}`,
-      a.why,
-    );
+    const payload = {
+      itemTitle: p.title,
+      action: a.action,
+      rate: a.rate,
+      currentRate: p.currentRate,
+      suggestedRate: p.suggestedRate,
+      ebayRecommends: p.ebayRecommends,
+      campaign: "General (cost per sale)",
+      payback: a.payback,
+      baseline: p.traffic ?? null,
+    };
+    const brief = briefFor({ kind: "promote", payload, reason: a.why });
+    await proposeAndNotify(env, { kind: "promote", itemId: p.itemId, payload, reason: a.why, brief }, `${title}: ${p.title}`, briefText(brief));
     n++;
   }
   return n;
@@ -380,12 +373,9 @@ export async function reviewRunningPromotions(env: Env, now = Date.now()): Promi
     // Tonight's figures are the "before" of the next review, so an ad is always judged against its last two weeks.
     if (v.verdict !== "unknown" || !last) await env.store.kv.setJson(key, { at: now, traffic: tonight });
     if (v.verdict === "not_working") {
-      await proposeAndNotify(
-        env,
-        { kind: "promote", itemId, payload: { itemTitle: l.title, action: "end", rate: null, currentRate: latest.rate ?? null, suggestedRate: null, ebayRecommends: null, campaign: "General (cost per sale)", payback: null, review: { before, after: tonight, days } }, reason: v.why },
-        `End promotion: ${l.title}`,
-        v.why,
-      );
+      const payload = { itemTitle: l.title, action: "end", rate: null, currentRate: latest.rate ?? null, suggestedRate: null, ebayRecommends: null, campaign: "General (cost per sale)", payback: null, review: { before, after: tonight, days } };
+      const brief = briefFor({ kind: "promote", payload, reason: v.why });
+      await proposeAndNotify(env, { kind: "promote", itemId, payload, reason: v.why, brief }, `End promotion: ${l.title}`, briefText(brief));
       ending++;
     } else notes.push(`${l.title.slice(0, 40)}: ${v.verdict === "working" ? "working" : "no figures yet"}`);
   }

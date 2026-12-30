@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { getEligibleForOffers, type EligibleForOffers } from "./ebay/sell";
 import { proposeAndNotify } from "./proposals";
+import { briefText, changeFor, emptyBrief, type Brief } from "./brief";
 import { WATCHER_OFFER } from "./rules";
 import { r2 } from "./util";
 
@@ -103,10 +104,11 @@ export async function reviewWatcherOffers(
       (p) => p.item_id === l.item_id && !p.dry_run && (p.status === "pending" || p.status === "approved" || (p.status === "applied" && (p.decided_at ?? 0) > now - 3 * DAY)),
     );
     const s = await env.store.listings.getSettings(l.item_id);
+    const listedDays = Math.floor((now - Date.parse(l.first_start_time ?? l.start_time)) / DAY);
     const offer = watcherOffer({
       price: l.price,
       watchers: l.watch_count ?? 0,
-      listedDays: Math.floor((now - Date.parse(l.first_start_time ?? l.start_time)) / DAY),
+      listedDays,
       floor: s?.floor_price ?? null,
       sentBefore: sent.length,
       lastRejectedAt: lastRejected || null,
@@ -117,16 +119,22 @@ export async function reviewWatcherOffers(
       skipped.push(`${l.item_id}: ${offer.skip}`);
       continue;
     }
+    const payload = { itemTitle: l.title, percent: offer.percent, price: l.price, offerPrice: offer.offerPrice, watchers: l.watch_count ?? 0, message: WATCHER_MESSAGE, durationDays: WATCHER_OFFER.durationDays };
+    const watching = l.watch_count ?? 0;
+    const brief: Brief = {
+      ...emptyBrief(),
+      change: changeFor("offer_to_watchers", payload),
+      why: [
+        watching > 0 ? `${watching} watching but no sale after ${listedDays} days` : `Nobody watching after ${listedDays} days, but eBay counts someone as interested`,
+        ...(sent.length ? [`Offered ${sent.length === 1 ? "once" : `${sent.length} times`} before`] : []),
+      ],
+      details: offer.why,
+    };
     await proposeAndNotify(
       env,
-      {
-        kind: "offer_to_watchers",
-        itemId: l.item_id,
-        payload: { itemTitle: l.title, percent: offer.percent, price: l.price, offerPrice: offer.offerPrice, watchers: l.watch_count ?? 0, message: WATCHER_MESSAGE, durationDays: WATCHER_OFFER.durationDays },
-        reason: offer.why,
-      },
+      { kind: "offer_to_watchers", itemId: l.item_id, payload, reason: offer.why, brief },
       `Offer interested buyers ${offer.percent}% off: ${l.title}`,
-      offer.why,
+      briefText(brief, [`Open for ${WATCHER_OFFER.durationDays} days.`]),
     );
     proposed++;
   }

@@ -2,6 +2,7 @@
 // Used by `MOCK=1 npm run dev:web`. Never bundled into the app.
 import type { Plugin } from "vite";
 import { draftsMock } from "./mock-drafts";
+import { todoPoints } from "../src/brief";
 
 const now = Date.now();
 const h = 3_600_000;
@@ -45,6 +46,28 @@ let proposals: any[] = [
     payload: { oldPrice: 12, newPrice: 9.5, flags: ["more than 10% from 12", "price already changed in the last 7 days"] },
     reason: "Collection-only games of this kind sell for £8 to £10 locally.", status: "pending", dry_run: 0,
     created_at: now - 5 * h, expires_at: now + 6 * 24 * h, decided_at: null, result: null,
+  },
+  {
+    // An older price label, from before short points: the Inbox reads its reason into points (src/brief.ts).
+    id: "p5", kind: "price", item_id: "110591497700", item_title: "Microsoft Surface Dock 1661 with Power Supply", item_price: 5.46,
+    payload: { oldPrice: 5.46, newPrice: 4.99, flags: [] },
+    reason: "Seen (27 views in 7 days) but nobody is watching after 155 days: check the price. Compete: Buyers paid: 60 sales in the same condition at £1.77 to £75.00. The cheapest listing (£3.89) is below the cheaper end of those (£5.00), so this holds at £4.99 rather than chasing it down. 151 close or different-condition sales set aside, as there are sales in the same condition. Options: £4.99, £5.60. Confidence 52%.\nEngine: compete, recommended £4.99. Buyers paid: 60 sales in the same condition at £1.77 to £75.00. The cheapest listing (£3.89) is below the cheaper end of those (£5.00), so this holds at £4.99 rather than chasing it down. 151 close or different-condition sales set aside, as there are sales in the same condition.",
+    status: "pending", dry_run: 0, created_at: now - 20 * 60_000, expires_at: now + 7 * 24 * h, decided_at: null, result: null,
+  },
+  {
+    id: "p6", kind: "promote", item_id: "110591497599", item_title: "TEST The Hobbit by J.R.R. Tolkien Paperback", item_price: 4.5,
+    payload: { action: "promote", rate: 2.5, currentRate: null, suggestedRate: 5, campaign: "General (cost per sale)", payback: { adFee: 0.3, daysNow: 40, daysPromoted: 28, valueNow: 3.1, valuePromoted: 3.4 } },
+    reason: "Not being seen: only 3 views in 7 days and nobody watching after 20 days. A crowded market: 4.2 weeks of supply. A 2.5% general ad (paid only if it sells through the ad: £0.30) puts it in front of more buyers, and on the engine's figures adds about £0.30 in expected value. eBay suggests 5%.",
+    status: "pending", dry_run: 0, created_at: now - 2 * h, expires_at: now + 7 * 24 * h, decided_at: null, result: null,
+  },
+  {
+    id: "p7", kind: "offer_to_watchers", item_id: "110591497965", item_title: "TEST Classic Strategy Board Game Complete", item_price: 12,
+    payload: {
+      percent: 5, price: 12, offerPrice: 11.4, watchers: 5, message: "Thanks for your interest in this. Here's a little off if you'd still like it.", durationDays: 2,
+      brief: { change: "5% off to interested buyers: £12.00 → £11.40", why: ["5 watching but no sale after 30 days"], market: null, options: [], confidence: null, details: "eBay says this can take an offer after 30 days: 5 people are watching it. A small offer reminds them: 5% off, £11.40 instead of £12.00, open for 2 days." },
+    },
+    reason: "eBay says this can take an offer after 30 days: 5 people are watching it. A small offer reminds them: 5% off, £11.40 instead of £12.00, open for 2 days.",
+    status: "pending", dry_run: 0, created_at: now - 4 * h, expires_at: now + 7 * 24 * h, decided_at: null, result: null,
   },
   {
     id: "p4", kind: "create_listing", item_id: null, item_title: null, item_price: null,
@@ -156,7 +179,7 @@ export function mockApi(): Plugin {
           const want = url.searchParams.get("outcome");
           return send({ rows: all.filter((r) => !want || r.outcome.group === want), next: null });
         }
-        if (p === "/todos") return send(todos.filter((x) => x.status === (url.searchParams.get("status") ?? "open")));
+        if (p === "/todos") return send(todos.filter((x) => x.status === (url.searchParams.get("status") ?? "open")).map((x) => ({ ...x, points: todoPoints(x.detail) })));
         const todoAction = p.match(/^\/todos\/(todo:[\w-]+)\/(done|dismiss|answer|claude)$/);
         if (todoAction) {
           const x = todos.find((y) => y.id === todoAction[1]);

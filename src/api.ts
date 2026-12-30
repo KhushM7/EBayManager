@@ -4,7 +4,7 @@ import { runNightly } from "./nightly";
 import { claudeAvailable, claudeDailyBudgetUsd } from "./rules";
 import { pollInbox } from "./inbox";
 import { handleOffers } from "./offersapi";
-import { applyApproved, createProposal, decide, editProposal } from "./proposals";
+import { applyApproved, createProposal, decide, editProposal, retryFailed } from "./proposals";
 import { keyLoginAllowed } from "./session";
 import { saveSubscription, vapidPublicKey } from "./push";
 import { clearCookie, endSession, isKnownDevice, knownDeviceCookie, recordFailure, signOutEverywhere, tooManyAttempts, type Session } from "./auth/users";
@@ -380,7 +380,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     rows.sort((a, b) => (status === "open" ? order[a.kind] - order[b.kind] || a.created_at - b.created_at : (b.decided_at ?? 0) - (a.decided_at ?? 0)));
     return json(rows);
   }
-  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude)$/);
+  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|retry)$/);
   if (todoPath && method === "POST") {
     const [, id, action] = todoPath;
     const todo = await env.store.todos.get(id);
@@ -391,6 +391,14 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
       await env.store.todos.close(id, action === "done" ? "done" : "dismissed", user.name, now);
       if (todo.code === BUNDLE_TODO) await bundleTodoClosed(env, todo.fingerprint, action, user.name, now);
       return json({ ok: true });
+    }
+    if (action === "retry") {
+      // An "eBay refused" change filed again as a fresh label, approved like any other. Nothing is sent here.
+      const r = await retryFailed(env, todo);
+      if ("error" in r) return json({ error: r.error }, 409);
+      const note = "A fresh label is waiting in the Inbox to approve.";
+      await env.store.todos.close(id, "done", user.name, now, note);
+      return json({ ok: true, note, id: r.id });
     }
     if (action === "answer") {
       // Facts are K's own words about K's items, so only K answers (as for the facts box).

@@ -273,8 +273,8 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
           system: TRIAGE_SYSTEM,
           prompt:
             `Listing ${f.itemId} was flagged:\n${f.flags.map((x) => `- ${x.flag}: ${x.detail}`).join("\n")}` +
-            (noEdit ? "\nDon't propose a listing edit for it tonight: one was proposed in the last week, or another step comes first." : "") +
-            (noPrice ? "\nDon't propose a price change for it tonight: one was proposed in the last week, or another step comes first." : ""),
+            (noEdit ? "\nThe app's own pacing rule (not a request from K): no listing edit for it tonight, because one was proposed in the last week or the app's sales ladder has another step first. Don't describe this as K's wish." : "") +
+            (noPrice ? "\nThe app's own pacing rule (not a request from K): no price change for it tonight, because one was proposed in the last week or the app's sales ladder has another step first. Don't describe this as K's wish." : ""),
           toolNames: AUDIT_TOOLS.filter((t) => !(noEdit && t === "propose_listing_revision") && !(noPrice && t === "propose_price_change")),
           maxTurns: 6,
           effort: "low",

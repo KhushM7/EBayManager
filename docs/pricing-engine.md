@@ -150,6 +150,11 @@ The proposal shows each component's price.
 - **Options:** three prices, each with expected days to sell and what K keeps.
 - **Evidence:** links to the matched sales and current listings.
 - **Confidence:** how many true matches there are, how well the sources agree, and the model's track record in this category.
+- **Offer thresholds:** the label says any Best Offer auto-accept and auto-decline prices move with the price.
+
+### Offer thresholds (2026-12-30)
+
+eBay refuses a new price at or under a listing's Best Offer auto-accept or auto-decline price (178310678490, 17 Dec: £5.46 to £4.99 with an auto-decline above £4.99). So when a price label is applied, the write gate reads the listing (GetItem) and sends `ListingDetails.BestOfferAutoAcceptPrice` and `ListingDetails.MinimumBestOfferPrice` in the same ReviseFixedPriceItem call (src/pricing/thresholds.ts): each keeps its share of the old price, rounded down to the penny, is lifted to K's floor if it would fall under it, and always auto-decline < auto-accept < price. If the floor leaves no room under the new price, the price isn't proposed or approved. A price eBay refused can be filed again from its Inbox to-do (Try again), and a refused label doesn't count as the listing's ladder step, so the next night can suggest it again. The nightly re-price counts 6 days with a few hours' slack, and a listing whose ladder step is the price is re-priced whatever its last check's age.
 
 ## Revision 2 (2026-11-03): after K's first test, and further research
 

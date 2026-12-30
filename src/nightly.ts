@@ -23,6 +23,8 @@ import { providerEnabled } from "./solddata";
 import { auditDone, runFirstDayAudit } from "./firstday";
 import { cleanUpDrafts } from "./drafts";
 import { writeExports } from "./ro/export";
+import { findTriggers, triggerOf, triggerSummary, type TriggerScan } from "./triggers";
+import { buildDailySummary, SUMMARY_PUSH_KEY } from "./summary";
 
 // The 02:00 run: read eBay, score listing health by rule, and send only flagged listings to Haiku, which may
 // file proposals for approval. Each step runs on its own, so one failure (Sandbox has no traffic data, say) doesn't
@@ -31,6 +33,32 @@ import { writeExports } from "./ro/export";
 const MAX_TRIAGED_PER_NIGHT = 5;
 /** How long an unchanged listing keeps its last triage instead of being triaged again (as REVISE_QUIET_DAYS). */
 const TRIAGE_REUSE_MS = 7 * 86_400_000;
+/**
+ * Views in doubling bands (0 for under 5, then 5-9, 10-19, 20-39, ...): triage's fingerprint changes when a
+ * listing's views move into another band, the same size of change as the traffic trigger, not on every view.
+ */
+export const viewsBucket = (views: number | null | undefined): number | null => (views == null ? null : views < 5 ? 0 : Math.floor(Math.log2(views / 5)) + 1);
+
+/**
+ * What triage's answer for a listing depends on. A listing triaged in the last week with the same fingerprint keeps
+ * that night's note instead of another Claude run: flags, title, price, the owner's floor and notes, labels waiting,
+ * the edit and price limits tonight, the watcher count and the views band.
+ */
+export function triageFingerprint(p: {
+  flags: string[];
+  title: string | null;
+  price: number | null;
+  floor: number | null;
+  notes: string | null;
+  pending: string[];
+  noEdit: boolean;
+  noPrice: boolean;
+  watchers: number;
+  views7d: number | null;
+}): string {
+  return JSON.stringify([[...p.flags].sort(), p.title, p.price, p.floor, p.notes, p.pending, p.noEdit, p.noPrice, p.watchers, viewsBucket(p.views7d)]);
+}
+
 /** A change proposed this recently (waiting, approved, agreed as a dry run, or applied) isn't redone by triage. */
 export const REVISE_QUIET_DAYS = 7;
 
@@ -170,6 +198,16 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     return `${flagged.length} flagged`;
   });
 
+  // Event triggers (src/triggers.ts): a new watcher, a week-on-week jump or drop in traffic, new sold comparables.
+  // Each brings a step forward tonight instead of after the ladder's weekly wait; the usual guards still apply.
+  let scan: TriggerScan | null = null;
+  await step(steps, "triggers", async () => {
+    scan = await findTriggers(env, at);
+    for (const [itemId, ts] of scan.triggers) for (const t of ts) await log(env, "info", "trigger", { job: "nightly", runId, itemId, detail: `${t.kind}: ${t.why}` });
+    return triggerSummary(scan.triggers);
+  });
+  const triggers = () => (scan as TriggerScan | null)?.triggers;
+
   // The pricing engine re-prices a few listings and proposes changes the market supports, before triage,
   // so triage sees those proposals as pending and doesn't repeat them.
   // Its questions become Inbox to-dos for the listings it priced (src/todos.ts).
@@ -193,6 +231,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     ladder = await ladderFor(env, at, {
       eligible: e && new Set(e.ids),
       promotable: p && new Set(p.found.filter((x) => x.advice.action === "promote").map((x) => x.itemId)),
+      triggers: triggers(),
     });
     for (const [itemId, s] of ladder) await log(env, "info", "ladder.step", { job: "nightly", runId, itemId, detail: `${s.rung}: ${s.why}` });
     return ladderSummary(ladder);
@@ -201,7 +240,9 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
   const review: ReviewOut = { priced: [], asked: [] };
   await step(steps, "prices", async () => {
     if (!providerEnabled(env, "trawl") && !providerEnabled(env, "compsapi")) return "skipped: no sold-data provider keys";
-    const out = await reviewPrices(env, at, { out: review, ladder });
+    // New sold comparables since a listing's last check: it's priced again tonight, whatever that check's age.
+    const due = new Set([...(triggers() ?? [])].filter(([, ts]) => ts.some((t) => t.kind === "new_comps")).map(([id]) => id));
+    const out = await reviewPrices(env, at, { out: review, ladder, due });
     await filePriceQuestions(env, review.priced, review.asked, at);
     return out;
   });
@@ -234,7 +275,17 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     const unflagged = [...(ladder ?? [])]
       .filter(([id, s]) => s.rung === "listing" && !flagged.some((f) => f.itemId === id))
       .map(([itemId, s]) => ({ itemId, flags: [{ flag: "low_views", detail: s.why }] }));
-    for (const f of [...flagged, ...unflagged]) candidates.push({ ...f, last: await env.store.kv.getJson<TriageMemory>(`triage:${f.itemId}`).catch(() => null) });
+    // A week-on-week jump or drop in traffic (src/triggers.ts) sends the listing to Claude tonight, flagged or not.
+    const moved = [...(triggers() ?? [])].flatMap(([itemId]) => {
+      const t = triggerOf(triggers(), itemId, "traffic");
+      return t ? [{ itemId, flags: [{ flag: "traffic_change", detail: `${t.why}.` }] }] : [];
+    });
+    const merged = new Map<string, { itemId: string; flags: { flag: string; detail: string }[] }>();
+    for (const f of [...flagged, ...unflagged, ...moved]) {
+      const had = merged.get(f.itemId);
+      merged.set(f.itemId, had ? { itemId: f.itemId, flags: [...had.flags, ...f.flags.filter((x) => !had.flags.some((y) => y.flag === x.flag))] } : { itemId: f.itemId, flags: [...f.flags] });
+    }
+    for (const f of merged.values()) candidates.push({ ...f, last: await env.store.kv.getJson<TriageMemory>(`triage:${f.itemId}`).catch(() => null) });
     // Least recently looked at first, and the cap counts only listings Claude is actually asked about.
     candidates.sort((x, y) => (x.last?.at ?? 0) - (y.last?.at ?? 0));
     for (const f of candidates) {
@@ -242,8 +293,11 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
       // The sales ladder: triage may propose a listing edit only when the listing itself is this item's step
       // tonight, and a price only when the price is (the price review normally files that one first).
       const rung = ladder?.get(f.itemId)?.rung;
-      const noEdit = revised.has(f.itemId) || (rung != null && rung !== "listing");
-      const noPrice = repriced.has(f.itemId) || (rung != null && rung !== "price");
+      // A traffic trigger passes over the ladder's weekly wait (and its "nothing needed"), but not a step it has
+      // tonight (an offer or an ad), nor the week's hold after a listing edit or price change was suggested.
+      const byTraffic = f.flags.some((x) => x.flag === "traffic_change") && (rung === "wait" || rung === "none");
+      const noEdit = revised.has(f.itemId) || (!byTraffic && rung != null && rung !== "listing");
+      const noPrice = repriced.has(f.itemId) || (!byTraffic && rung != null && rung !== "price");
       // Nothing triage could propose tonight (an offer or an ad is this listing's step, or it's waiting on one):
       // no Claude run.
       if (noEdit && noPrice && rung != null) {
@@ -251,19 +305,21 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
         continue;
       }
       // A listing triaged in the last week with nothing changed since (same flags, title, price, the owner's settings,
-      // labels waiting and edit limits) keeps that night's note instead of the same run again.
+      // labels waiting, edit limits, watchers and views band) keeps that night's note instead of the same run again.
       const l = await env.store.listings.latest(f.itemId);
       const s = await env.store.listings.getSettings(f.itemId);
-      const fingerprint = JSON.stringify([
-        f.flags.map((x) => x.flag).sort(),
-        l?.title ?? null,
-        l?.price ?? null,
-        s?.floor_price ?? null,
-        s?.notes ?? null,
-        pending.filter((p) => p.item_id === f.itemId).map((p) => p.id),
+      const fingerprint = triageFingerprint({
+        flags: f.flags.map((x) => x.flag),
+        title: l?.title ?? null,
+        price: l?.price ?? null,
+        floor: s?.floor_price ?? null,
+        notes: s?.notes ?? null,
+        pending: pending.filter((p) => p.item_id === f.itemId).map((p) => p.id),
         noEdit,
         noPrice,
-      ]);
+        watchers: l?.watch_count ?? 0,
+        views7d: l?.views_7d ?? null,
+      });
       if (f.last && f.last.fingerprint === fingerprint && at - f.last.at < TRIAGE_REUSE_MS) {
         reused++;
         continue;
@@ -275,6 +331,8 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
           system: TRIAGE_SYSTEM,
           prompt:
             `Listing ${f.itemId} was flagged:\n${f.flags.map((x) => `- ${x.flag}: ${x.detail}`).join("\n")}` +
+            // A trigger brought it here tonight (src/triggers.ts): the label says so.
+            (f.flags.some((x) => x.flag === "traffic_change") ? `\nIt is here tonight because its traffic changed week on week. Begin any proposal's reason with: "${f.flags.find((x) => x.flag === "traffic_change")!.detail}"` : "") +
             (noEdit ? "\nThe app's own pacing rule (not a request from K): no listing edit for it tonight, because one was proposed in the last week or the app's sales ladder has another step first. Don't describe this as K's wish." : "") +
             (noPrice ? "\nThe app's own pacing rule (not a request from K): no price change for it tonight, because one was proposed in the last week or the app's sales ladder has another step first. Don't describe this as K's wish." : ""),
           toolNames: AUDIT_TOOLS.filter((t) => !(noEdit && t === "propose_listing_revision") && !(noPrice && t === "propose_price_change")),
@@ -335,6 +393,15 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     if (await auditDone(env)) return "already done";
     const r = await runFirstDayAudit(env);
     return `${r.findings.length} findings, ${r.proposals.length} proposals`;
+  });
+
+  // The daily summary (src/summary.ts): tonight's figures per listing for the Inbox's Today card. No Claude, nothing
+  // to approve; a morning notification only when the owner turned it on.
+  await step(steps, "summary", async () => {
+    const summary = await buildDailySummary(env, at, { ladder, scan });
+    await env.store.summaries.put(summary);
+    if ((await env.store.kv.get(SUMMARY_PUSH_KEY)) === "1") await push(env, "Today in your shop", summary.total, undefined, "summary").catch(swallow(env, "push.failed", { detail: "summary" }));
+    return summary.total;
   });
 
   // The Power BI export files (docs/power-platform.md): the read-only tables as CSV, with no buyer details.

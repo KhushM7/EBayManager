@@ -72,7 +72,7 @@ export const WATCHER_MESSAGE = "Thanks for your interest in this. Here's a littl
 export async function reviewWatcherOffers(
   env: Env,
   now = Date.now(),
-  ladder?: Map<string, { rung: string; why: string }>,
+  ladder?: Map<string, { rung: string; why: string; trigger?: string }>,
   /** Tonight's answer from eBay, when the ladder already asked; null: that call failed. */
   asked?: EligibleForOffers | null,
 ): Promise<string> {
@@ -119,12 +119,15 @@ export async function reviewWatcherOffers(
       skipped.push(`${l.item_id}: ${offer.skip}`);
       continue;
     }
+    // A trigger that brought the offer forward tonight (a new watcher: src/triggers.ts) leads the reason.
+    if (step?.trigger) offer.why = `${step.trigger}. ${offer.why}`;
     const payload = { itemTitle: l.title, percent: offer.percent, price: l.price, offerPrice: offer.offerPrice, watchers: l.watch_count ?? 0, message: WATCHER_MESSAGE, durationDays: WATCHER_OFFER.durationDays };
     const watching = l.watch_count ?? 0;
     const brief: Brief = {
       ...emptyBrief(),
       change: changeFor("offer_to_watchers", payload),
       why: [
+        ...(step?.trigger ? [step.trigger] : []),
         watching > 0 ? `${watching} watching but no sale after ${listedDays} days` : `Nobody watching after ${listedDays} days, but eBay counts someone as interested`,
         ...(sent.length ? [`Offered ${sent.length === 1 ? "once" : `${sent.length} times`} before`] : []),
       ],

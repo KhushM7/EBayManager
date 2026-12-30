@@ -59,15 +59,10 @@ export interface TodoScope {
   itemIds?: string[] | null;
   /** Why this run's missing to-dos resolve, when it knows; otherwise the problem has gone. */
   resolvedReason?: (t: TodoRow) => ReasonCode;
-  /**
-   * Checks whose to-dos can't be closed by hand while the problem is still there (the postage-size check,
-   * src/postagecheck.ts): one marked done or dismissed reopens when the run still finds the problem.
-   */
-  sticky?: string[];
 }
 
 /** Runs whose to-dos hold only the app's and the owner's words, so History may keep them. Any other keeps ids and codes. */
-const KEEPS_WORDS = ["audit", "nightly", "listing", "services", "allowance", "monitor", "bundles", "bundle", "postage"];
+const KEEPS_WORDS = ["audit", "nightly", "listing", "services", "allowance", "monitor", "bundles", "bundle"];
 
 const strip = ({ pk, type, _etag, ttl, _rid, _self, _attachments, _ts, ...r }: any) => r as TodoRow;
 
@@ -128,7 +123,7 @@ export function todosRepo(docs: DocStore) {
           const row: TodoRow = { id, ...fields, status: "open", created_at: now, opened_at: now, episode: 1, closed_reason: null, decided_at: null, decided_by: null, note: null };
           // Someone else filing the same one at the same moment is fine: there is one document per check and listing.
           if ((await docs.batch(C, PK, [{ op: "create", doc: { ...row, pk: PK, type: "todo" } }, eventOp(PK, about(row, "filed", now))])).ok) opened++;
-        } else if (ex.status === "open" || ex.status === "resolved" || ex.fingerprint !== t.fingerprint || scope.sticky?.includes(t.code)) {
+        } else if (ex.status === "open" || ex.status === "resolved" || ex.fingerprint !== t.fingerprint) {
           const reopens = ex.status !== "open";
           const row: TodoRow = {
             ...ex,

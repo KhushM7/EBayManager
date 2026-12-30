@@ -17,20 +17,20 @@ import { orderLines } from "./store";
 import { jobStatus, startJob } from "./background";
 import { latestReport } from "./firstday";
 import { fileAuditTodos, parsePrice } from "./todos";
-import { isTier, measuredParcel, neededTier, recheckPostage, STICKY_CODES, tierName } from "./postagecheck";
 import { proposeEnginePrice, setOwnPrice } from "./pricing/actions";
 import { getAnsweredQuestions, getSentMessages } from "./ebay/history";
 import { editStyle, getStyle, learnStyle, saveStyle } from "./style";
 import { addRule, draftRule, getRules, removeRule } from "./guidance";
 import { reviewPromotions } from "./promotion";
 import { handleDrafts } from "./drafts";
-import { BUNDLE_TODO, bundleTodoClosed, handleBundles } from "./bundles";
+import { BUNDLE_TODO_CODES, bundleTodoAction, handleBundles } from "./bundles";
 import { handleSuggestions } from "./history";
 import { fetchListingPicture } from "./ebay/pictures";
 import { allowances, checkAllowances, setClaudeCredit } from "./allowance";
 import { ebayNeedsReconnect, serviceStatuses } from "./services";
 import { lastRuns } from "./monitor";
 import { handlePhotoAi } from "./imageai";
+import { SUMMARY_PUSH_KEY, type DailySummary } from "./summary";
 import { briefFor, todoPoints } from "./brief";
 
 // JSON API for the dashboard. Everything except sign-in needs a signed-in person (docs/security.md); some
@@ -299,6 +299,18 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
 
   if (path === "/inbox/poll" && method === "POST") return json(await pollInbox(env));
 
+  // The daily summary (src/summary.ts): the latest night's, for the Inbox's Today card, and its optional notification.
+  if (path === "/summary" && method === "GET") {
+    const [summary] = await env.store.summaries.recent<DailySummary>(1);
+    return json({ summary: summary ?? null, push: (await env.store.kv.get(SUMMARY_PUSH_KEY)) === "1" });
+  }
+  if (path === "/summary/push" && method === "POST") {
+    if (!owner) return ownerOnly();
+    const on = (await body(request)).on === true;
+    await env.store.kv.set(SUMMARY_PUSH_KEY, on ? "1" : "0");
+    return json({ push: on });
+  }
+
   if (path === "/push/subscribe" && method === "POST") {
     const { subscription } = await body(request);
     const s = subscription ?? {};
@@ -399,43 +411,16 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     // The detail as short points, the rest for "Details", and any raw diagnostics apart (src/brief.ts).
     return json(rows.map((t) => ({ ...t, points: todoPoints(t.detail ?? "", DIAGNOSTICS_MARK) })));
   }
-  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|postage|retry)$/);
+  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|retry)$/);
   if (todoPath && method === "POST") {
     const [, id, action] = todoPath;
     const todo = await env.store.todos.get(id);
     if (!todo) return json({ error: "Not found" }, 404);
     if (todo.status !== "open") return json({ error: "Already dealt with" }, 409);
     const now = Date.now();
-    // A postage size too small, or not verified (src/postagecheck.ts): it can't be closed by hand. Done re-checks
-    // the listing on eBay, and closes it only if the size now fits; a measured packed size can be confirmed instead.
-    if (STICKY_CODES.includes(todo.code) && todo.item_id) {
-      const itemId = todo.item_id;
-      if (action === "dismiss") return json({ error: "This one stays until the postage size is right: fix it in Seller Hub and tap Re-check, or confirm the packed size." }, 409);
-      if (action === "done") {
-        return run(async () => {
-          const r = await recheckPostage(env, itemId, now);
-          const after = await env.store.todos.get(id);
-          return after?.status === "open" ? json({ error: r.note }, 409) : json({ ok: true, note: r.note });
-        });
-      }
-      if (action === "postage") {
-        const b = await body(request);
-        const parcel = measuredParcel(b);
-        if (typeof parcel === "string") return json({ error: parcel }, 400);
-        if (b.listed != null && b.listed !== "" && !isTier(b.listed)) return json({ error: "Choose the size the listing is set to on eBay" }, 400);
-        return run(async () => {
-          await env.store.listings.putPostage(itemId, { verified: { ...parcel, by: user.name, at: now } });
-          const r = await recheckPostage(env, itemId, now, isTier(b.listed) ? { confirmListed: { tier: b.listed, by: user.name } } : {});
-          const after = await env.store.todos.get(id);
-          const saved = `Saved: packed ${parcel.lengthCm} x ${parcel.widthCm} x ${parcel.heightCm} cm, ${parcel.weightKg} kg, which needs ${tierName(neededTier({ sides: [parcel.lengthCm, parcel.widthCm, parcel.heightCm], kg: parcel.weightKg }))}.`;
-          return after?.status === "open" ? json({ error: `${saved} ${r.note}` }, 409) : json({ ok: true, note: `${saved} ${r.note}` });
-        });
-      }
-    }
-    if (action === "postage") return json({ error: "This to-do isn't about a postage size" }, 400);
     if (action === "done" || action === "dismiss") {
       await env.store.todos.close(id, action === "done" ? "done" : "dismissed", user.name, now);
-      if (todo.code === BUNDLE_TODO) await bundleTodoClosed(env, todo.fingerprint, action, user.name, now);
+      if (BUNDLE_TODO_CODES.includes(todo.code)) await bundleTodoAction(env, todo, action, user.name, now);
       return json({ ok: true });
     }
     if (action === "retry") {

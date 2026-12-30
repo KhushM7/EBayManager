@@ -12,7 +12,6 @@ import { envPrefix } from "./notify";
 import { pollInbox } from "./inbox";
 import { checkAllowances } from "./allowance";
 import { checkServices } from "./services";
-import { runPostageChecks } from "./postagecheck";
 import { checkHeartbeat, noteNightly, notePoll, outsideHeartbeat } from "./monitor";
 import { swallow } from "./log";
 import { runNightly } from "./nightly";
@@ -95,9 +94,6 @@ export async function runScheduled(kind: "nightly" | "poll", env: Env, opts: { c
     // These stay at every 15 minutes; the poll itself runs every 5.
     if (opts.checks !== false) await checkAllowances(env).catch(swallow(env, "allowances.failed"));
     if (opts.checks !== false) await checkServices(env).catch(swallow(env, "services.failed"));
-    // Postage sizes on live listings against the items' sizes (src/postagecheck.ts): at most a few eBay reads
-    // each time, listings with an open postage to-do and new listings first.
-    if (opts.checks !== false) await runPostageChecks(env).catch(swallow(env, "postage_check.failed"));
   }
 }
 

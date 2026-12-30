@@ -77,12 +77,14 @@ Quotes come from the **Parcel2Go Quoting API** (`src/postage.ts`, reference in [
 3. The cheapest is shown as the postage estimate, with the carrier and service named.
 
 Collection in person is offered as well by default, and a listing can be collection only. **Simple Delivery** can't
-be set through eBay's API, so after a listing is published the app files a to-do to switch it in Seller Hub, with
-the parcel size to choose (the smallest every side fits, with the weight kept 5% under the band; items over £750
-need their own postage).
+be set through eBay's API (nor seen through it: a switched listing still reports its flat Royal Mail charge), so after
+a listing is published the app files one ordinary to-do (Done or Dismiss) to switch it in Seller Hub: three short
+steps naming the exact package size to pick, under a red warning that a smaller size means paying the difference
+when it sells. The size is the smallest every side fits, with the weight kept 5% under the band; items over £750
+need their own postage.
 
-A posted item (not collection only or courier) needs a postage size before the draft can be sent for approval.
-After publishing, the [postage size check](listing-assistant.md#postage-size-check) keeps watching the listing.
+A posted item (not collection only or courier) needs a postage size before the draft can be sent for approval, so
+the to-do can name it.
 
 ## Safety
 

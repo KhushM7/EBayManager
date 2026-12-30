@@ -156,7 +156,8 @@ export async function keyHasSearches(env: Env, p: Provider, slot: Slot): Promise
 
 // Bump the version when parsing changes, so cached results are re-fetched in the new form.
 const CACHE_VERSION = 2;
-const cacheKey = (p: Provider, q: SoldQuery) =>
+/** The cache key for a provider's search (exported for tests that seed the cache). */
+export const cacheKey = (p: Provider, q: SoldQuery) =>
   JSON.stringify([CACHE_VERSION, p, q.words.toLowerCase().trim(), q.condition ?? "", q.categoryId ?? "", q.days ?? 365]);
 
 // --- Provider calls ---
@@ -270,6 +271,17 @@ export async function searchSold(env: Env, p: Provider, q: SoldQuery): Promise<{
     }
   }
   throw new QuotaReached(`${p} has no searches left this month on ${providerKeys(env, p).length > 1 ? "either key" : "its key"}`);
+}
+
+/**
+ * A search's cached sales and when they were fetched, without calling the provider (null: not cached, or older
+ * than the cache keeps). The nightly uses it to see whether a search was refreshed with new sales since a
+ * listing's last price check (src/triggers.ts).
+ */
+export async function cachedSold(env: Env, p: Provider, q: SoldQuery): Promise<{ sales: SoldSale[]; fetchedAt: number } | null> {
+  const hit = await env.store.solddata.cacheEntry(cacheKey(p, q));
+  if (!hit || hit.fetched_at <= Date.now() - CACHE_DAYS * DAY) return null;
+  return { sales: JSON.parse(hit.sales), fetchedAt: hit.fetched_at };
 }
 
 // --- Titles, search words and pooling ---

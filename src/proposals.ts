@@ -10,6 +10,7 @@ import { snapshotListings } from "./snapshot";
 import { PROPOSAL_TTL_DAYS } from "./rules";
 import { newProposalId } from "./store/proposals";
 import { signDecision, verifyDecision } from "./links";
+import { bundleOnPublish } from "./bundles";
 import type { Brief } from "./brief";
 
 export type ProposalKind =
@@ -158,6 +159,12 @@ async function refreshAfterChange(env: Env, kind: string) {
   await snapshotListings(env).catch(swallow(env, "listings.refresh_failed"));
 }
 
+/** A new listing just went live: while a bundle discount runs, ask now whether to exclude it (src/bundles.ts). */
+async function afterApplied(env: Env, id: string) {
+  const p = await getProposal(env, id).catch(() => null);
+  if (p?.kind === "create_listing") await bundleOnPublish(env, p).catch(swallow(env, "bundles.new_listing_failed", { proposalId: id }));
+}
+
 /** Applies proposals approved while writes were paused. Run when writes resume. */
 export async function applyApproved(env: Env): Promise<{ id: string; result: string }[]> {
   const approved = (await env.store.proposals.listWhere([
@@ -171,6 +178,7 @@ export async function applyApproved(env: Env): Promise<{ id: string; result: str
       await env.store.proposals.setOutcome(id, { status: "applied", result });
       out.push({ id, result });
       await refreshAfterChange(env, "revise");
+      await afterApplied(env, id);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (!(e instanceof WriteRefused)) {
@@ -359,6 +367,7 @@ export async function decide(env: Env, id: string, decision: "approve" | "reject
     const result = await ebayWrite(env, id);
     await env.store.proposals.setOutcome(id, { status: "applied", result });
     await refreshAfterChange(env, p.kind);
+    await afterApplied(env, id);
     await clearWriteFailure(env, p, now);
     return result;
   } catch (e) {

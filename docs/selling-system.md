@@ -393,7 +393,7 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Listing facts | Never assumed: every fact has a source (the photo, the owner, or a cited manufacturer page) | `src/drafts.ts`, `src/specs.ts` |
 | Photo edits | Clean up around the item; never change the item itself | `src/drafts.ts` (`ALLOWED_EDITS`) |
 | Postage size on publishing | A posted item (not collection only or courier) needs a postage size before it can be sent for approval | `src/newlisting.ts` |
-| Buyer's fee (for showing what buyers pay) | 10p + 7% of the first £20 + 4% to £300 + 2% to £4,000 | `src/buyerfee.ts` |
+| Buyer's fee (for showing what buyers pay, and taken back out of Trawl's sold prices) | 10p + 7% of the first £20 + 4% to £300 + 2% to £4,000 | `src/buyerfee.ts` |
 
 ### Postage size check
 

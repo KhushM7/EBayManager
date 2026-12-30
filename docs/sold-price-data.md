@@ -33,7 +33,7 @@ Neither Trawl nor CompsAPI is an official eBay API, and neither says exactly how
 | --- | --- |
 | Both providers are searched and **pooled**, each eBay item once | Where both saw a sale, the record with the real price wins (CompsAPI knows accepted Best Offer prices) and gaps such as postage are filled from the other (`poolSales`) |
 | Best Offer sales known only at the listed price | Left out of the price (they overstate what the buyer paid) |
-| Trawl's UK prices include eBay's Buyer Protection fee | Taken back out, so they compare with the owner's own sale prices (`withoutBuyerFee`) |
+| Trawl's UK prices include eBay's Buyer Protection fee | Taken back out (10p + 7% of the first £20 + 4% to £300 + 2% to £4,000, the inverse of `src/buyerfee.ts`), so they compare with the owner's own sale prices (`withoutBuyerFee`) |
 | CompsAPI prices are in USD | GBP from `native_price`; rows without it use the rate implied by the others |
 | Cache | Each search is kept 30 days, so the same search never costs twice |
 | Monthly caps (free tiers), enforced before any call | Trawl 250 credits (1 per page of up to 100 sales), CompsAPI 100 requests |

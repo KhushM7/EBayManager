@@ -1,6 +1,7 @@
 import { log, swallow } from "./log";
 import type { Env } from "./env";
 import { watched } from "./services";
+import { sellerReceives } from "./buyerfee";
 
 // Third-party sold-price data (docs/sold-price-data.md): Trawl (trawl.dev) and CompsAPI (compsapi.com), for
 // ebay.co.uk. Neither is an official eBay API, so: only search words are sent (never the seller's item IDs or account),
@@ -177,14 +178,12 @@ async function callTrawl(env: Env, q: SoldQuery, k: { slot: Slot; key: string })
 }
 
 /**
- * Trawl's EBAY_GB sale_price includes eBay's Buyer Protection fee for private sellers (75p + 4% of the first
- * £300 + 2% from £300 to £4,000), which the seller's own sale prices don't. This takes it back out, so both are
- * measured the same way. (Business sellers' prices have no fee; their few sales come out slightly low.)
+ * Trawl's EBAY_GB sale_price includes eBay's Buyer Protection fee for private sellers (src/buyerfee.ts: 10p + 7%
+ * of the first £20 + 4% to £300 + 2% to £4,000), which the seller's own sale prices don't. This takes it back out,
+ * so both are measured the same way: the exact inverse of buyerPays, to the penny, never negative. (Business
+ * sellers' prices have no fee; their few sales come out slightly low.)
  */
-export function withoutBuyerFee(paid: number): number {
-  const x = paid <= 300 * 1.04 + 0.75 ? (paid - 0.75) / 1.04 : (paid - 6.75) / 1.02;
-  return Math.round(Math.max(0, x) * 100) / 100;
-}
+export const withoutBuyerFee = (paid: number): number => sellerReceives(paid);
 
 export function parseTrawl(data: any): SoldSale[] {
   if (data?.currency && data.currency !== "GBP") return [];

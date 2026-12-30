@@ -349,7 +349,7 @@ describe("pricing an item end to end", () => {
           return Response.json({
             currency: "GBP",
             results: [
-              ...sales.map(({ i, at }) => ({ title: "Sony WH-1000XM4", sale_price: 40 * 1.04 + 0.75, shipping_price: 4, date_sold: at, item_link: `https://www.ebay.co.uk/itm/9000000000${String(i).padStart(2, "0")}` })),
+              ...sales.map(({ i, at }) => ({ title: "Sony WH-1000XM4", sale_price: 42.3 /* £40 + the Buyer Protection fee */, shipping_price: 4, date_sold: at, item_link: `https://www.ebay.co.uk/itm/9000000000${String(i).padStart(2, "0")}` })),
               { title: "Case for Sony WH-1000XM4", sale_price: 8, shipping_price: 2, date_sold: sales[0].at, item_link: "https://www.ebay.co.uk/itm/800000000001" },
               { title: "Sony WH-1000XM4", sale_price: 20, shipping_price: 4, date_sold: sales[0].at, item_link: "https://www.ebay.co.uk/itm/555555555555" },
             ],

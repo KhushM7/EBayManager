@@ -27,6 +27,10 @@ export function describe(p: Proposal): { what: string; figure: string } {
       const offer = typeof a.bestOfferEnabled === "boolean" ? `Best Offer ${a.bestOfferEnabled ? "on" : "off"}` : "";
       return { what: parts.length ? `New ${parts.join(", ")}${offer ? `, ${offer}` : ""}` : `Turn ${offer}`, figure: "" };
     }
+    case "photos": {
+      const n = Array.isArray(a.photos) ? a.photos.length : 0;
+      return { what: `Replace the photos: ${plural(n, "photo")}, ${Number(a.uploads ?? 0)} new or edited`, figure: "" };
+    }
     case "create_listing":
       return { what: `List ${a.title}${a.collectionOnly ? ", collection only" : ""}`, figure: money(a.price) };
     case "message":

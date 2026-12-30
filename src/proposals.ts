@@ -13,6 +13,8 @@ import { signDecision, verifyDecision } from "./links";
 export type ProposalKind =
   | "price"
   | "revise"
+  /** A live listing's photos, from "Edit photos" (src/listingphotos.ts). */
+  | "photos"
   | "create_listing"
   | "end_listing"
   | "relist"
@@ -142,7 +144,7 @@ export async function editProposal(env: Env, id: string, changes: Record<string,
 
 /** Listing changes show on the Listings screen straight away; a failed re-read waits for the nightly one. */
 async function refreshAfterChange(env: Env, kind: string) {
-  if (!["price", "revise", "create_listing", "end_listing", "relist"].includes(kind)) return;
+  if (!["price", "revise", "photos", "create_listing", "end_listing", "relist"].includes(kind)) return;
   await snapshotListings(env).catch(swallow(env, "listings.refresh_failed"));
 }
 
@@ -181,6 +183,7 @@ const KIND_WORDS: Record<string, string> = {
   offer_to_watchers: "the offer to watchers",
   price: "the price change",
   revise: "the listing edit",
+  photos: "the photo change",
   create_listing: "the new listing",
   message: "the reply",
   new_message: "the message",

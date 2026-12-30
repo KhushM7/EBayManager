@@ -89,7 +89,7 @@ export function adviceOutcome(status: string, who: string | null | undefined): O
 }
 
 /** Only these kinds' own words are shown; any other (replies, offers, messages) gets its kind and no text. */
-const WORDED_KINDS = ["price", "revise", "create_listing", "end_listing", "relist", "promote", "offer_to_watchers", "policy"];
+const WORDED_KINDS = ["price", "revise", "photos", "create_listing", "end_listing", "relist", "promote", "offer_to_watchers", "policy"];
 
 const pounds = (n: unknown) => (Number.isFinite(Number(n)) && n != null ? `£${Number(n).toFixed(2)}` : "");
 
@@ -101,6 +101,8 @@ function labelTitle(kind: string, a: any): string {
       const parts = [a.title && "title", a.description && "description", a.itemSpecifics && "item specifics", typeof a.bestOfferEnabled === "boolean" && "Best Offer"].filter(Boolean);
       return `Edit the ${parts.join(", ") || "listing"}`;
     }
+    case "photos":
+      return `New photos (${Array.isArray(a.photos) ? a.photos.length : "?"})`;
     case "create_listing":
       return `New listing: ${String(a.title ?? "").slice(0, 80)}`;
     case "promote":
@@ -294,7 +296,7 @@ export async function needsAttention(env: Env, now = Date.now()): Promise<Propos
 }
 
 /** Kinds that only make sense while the listing is live. A reply can still be sent after a sale; offers have their own check. */
-const LIVE_ONLY = ["price", "revise", "promote", "offer_to_watchers", "end_listing"];
+const LIVE_ONLY = ["price", "revise", "photos", "promote", "offer_to_watchers", "end_listing"];
 
 /**
  * Nightly: pending labels and open to-dos whose listing has sold or ended close, saying which. Only for listings

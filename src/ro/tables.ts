@@ -126,6 +126,7 @@ const BUYER_KINDS = new Set(["message", "new_message", "best_offer_response"]);
 const KIND_WORDS: Record<string, string> = {
   price: "Price change",
   revise: "Listing edit",
+  photos: "Photo change",
   create_listing: "New listing",
   end_listing: "End listing",
   relist: "Relist",

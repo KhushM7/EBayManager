@@ -4,6 +4,7 @@ import { PROMOTION_RATE, RETURNS, WATCHER_OFFER } from "../rules";
 import { EbayCallError, esc, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
 import { getCampaigns, getPromotedListings } from "./sell";
 import { ebayHosts } from "./hosts";
+import { isEbayPictureUrl } from "./pictures";
 import { structure } from "./inbox";
 import { NEW_MESSAGE_PATH, newMessageBody } from "./messages";
 import { log, swallow } from "../log";
@@ -49,6 +50,26 @@ function specificsXml(specifics: Record<string, string | string[]> | undefined):
   return `<ItemSpecifics>${lists.join("")}</ItemSpecifics>`;
 }
 
+/** Stands in for a photo the gate uploads when applying; never sent (ebayWrite refuses a call that still holds one). */
+const TO_UPLOAD = "photo-to-upload-";
+/** eBay's most photos per listing. */
+const MAX_PICTURES = 24;
+
+/**
+ * A `photos` proposal's list, in order (main photo first): each entry is an eBay address kept as it is, or the
+ * storage key of a new or edited photo, uploaded by the gate. Refuses anything else.
+ */
+export function photoList(a: any): ({ url: string } | { key: string })[] {
+  const list: unknown[] = Array.isArray(a?.photos) ? a.photos : [];
+  if (!list.length) throw new WriteRefused("A listing needs at least one photo.");
+  if (list.length > MAX_PICTURES) throw new WriteRefused(`eBay allows ${MAX_PICTURES} photos per listing, not ${list.length}.`);
+  return list.map((x: any, i) => {
+    if (typeof x?.url === "string" && isEbayPictureUrl(x.url)) return { url: x.url };
+    if (typeof x?.key === "string" && /^drafts\/draft_[\w-]{1,64}\/[\w-]{1,80}\.jpg$/.test(x.key)) return { key: x.key };
+    throw new WriteRefused(`Photo ${i + 1} isn't an eBay picture or a stored photo.`);
+  });
+}
+
 /** Builds the eBay call for a proposal. Kinds without a builder can be approved but not applied yet. */
 export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): WriteCall {
   const a = JSON.parse(p.payload);
@@ -67,6 +88,16 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
       ].join("");
       if (!fields) throw new Error("Revision has no title, description, item specifics or Best Offer setting");
       return { call: "ReviseFixedPriceItem", xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID>${fields}</Item>` };
+    }
+    case "photos": {
+      // A live listing's photos, replaced as a whole list in the order given (eBay's first is the main photo).
+      // Only the pictures: the title, description, price and everything else are left out, so eBay keeps them.
+      if (!p.item_id) throw new WriteRefused("A photo change needs a listing.");
+      const urls = photoList(a).map((x, i) => ("url" in x ? x.url : `${TO_UPLOAD}${i + 1}`));
+      return {
+        call: "ReviseFixedPriceItem",
+        xml: `<Item><ItemID>${esc(p.item_id)}</ItemID><PictureDetails>${urls.map((u) => `<PictureURL>${esc(u)}</PictureURL>`).join("")}</PictureDetails></Item>`,
+      };
     }
     case "create_listing": {
       const pictures = (a.pictureUrls ?? []).map((u: string) => `<PictureURL>${esc(u)}</PictureURL>`).join("");
@@ -244,6 +275,20 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
         built = callFor({ ...p, payload: JSON.stringify({ ...a, pictureUrls: pictures.urls }) });
       }
     }
+    // A live listing's new photo list: only new and edited photos are uploaded; the rest keep their eBay address.
+    if (p.kind === "photos") {
+      const a = JSON.parse(p.payload);
+      const list = photoList(a);
+      const keys = list.flatMap((x) => ("key" in x ? [x.key] : []));
+      if (keys.length) {
+        const up = await uploadPictures(env, p.id, keys);
+        // Never revise with fewer photos than K chose (Sandbox's picture service being down would do that).
+        if (up.sandboxDown || up.urls.length !== keys.length) throw new Error("eBay's picture service didn't take the new photos, so the listing wasn't changed");
+        let n = 0;
+        built = callFor({ ...p, payload: JSON.stringify({ ...a, photos: list.map((x) => ("key" in x ? { url: up.urls[n++] } : x)) }) });
+      }
+      if (built.xml.includes(TO_UPLOAD)) throw new Error("A photo wasn't uploaded, so the listing wasn't changed");
+    }
     if (built.promote) return await applyPromotion(env, p.id, p.item_id!, built.promote);
     if (built.rest) {
       const res = await restWrite(env, built.rest.method, built.rest.path, built.rest.body);
@@ -263,6 +308,11 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
     }
     const summary = (res.ItemID ? `${built.call} ok, item ${res.ItemID}` : `${built.call} ok`) + note;
     await audit(env, p.id, built.call, built.xml, "applied", JSON.stringify(res));
+    if (p.kind === "photos") {
+      const a = JSON.parse(p.payload);
+      // The edit's photos are kept for 30 days, then deleted (eBay keeps its own copies), as for a new listing.
+      if (typeof a.draftId === "string") await env.store.drafts.setStatus(a.draftId, "published", Date.now(), { published_at: Date.now() }).catch(swallow(env, "photos.draft_close_failed", { proposalId: p.id }));
+    }
     if (p.kind === "revise" && p.item_id) {
       const a = JSON.parse(p.payload);
       if (typeof a.title === "string" && a.title) await env.store.listings.retitleSpecs(p.item_id, a.title).catch(() => null);
@@ -365,7 +415,8 @@ async function applyPromotion(env: Env, proposalId: string, itemId: string, x: {
 
 /**
  * Uploads a new listing's photos to eBay's picture service, sent as the image bytes, and returns eBay's
- * addresses for them, in order. Only called while applying an approved create_listing, after the gate's claim.
+ * addresses for them, in order. Only called while applying an approved create_listing or photos change (a live
+ * listing's new and edited photos), after the gate's claim.
  * Each upload is in the audit log.
  *
  * Production uses the Media API (createImageFromFile): eBay retired Trading's UploadSiteHostedPictures there

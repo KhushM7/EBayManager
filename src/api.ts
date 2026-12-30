@@ -5,6 +5,7 @@ import { claudeAvailable, claudeDailyBudgetUsd } from "./rules";
 import { pollInbox } from "./inbox";
 import { handleOffers } from "./offersapi";
 import { applyApproved, createProposal, decide, editProposal } from "./proposals";
+import { handleListingPhotos } from "./listingphotos";
 import { keyLoginAllowed } from "./session";
 import { saveSubscription, vapidPublicKey } from "./push";
 import { clearCookie, endSession, isKnownDevice, knownDeviceCookie, recordFailure, signOutEverywhere, tooManyAttempts, type Session } from "./auth/users";
@@ -57,6 +58,13 @@ export function clientIp(request: Request): string {
   else if (/^[0-9.]+:\d+$/.test(ip)) ip = ip.slice(0, ip.lastIndexOf(":")); // IPv4:port
   return /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : "unknown";
 }
+
+/** A short tag for a picture address, so the app's own copy of it is fetched again when the address changes. */
+const pictureVersion = (address: string) => {
+  let h = 0;
+  for (const c of address) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
+};
 
 const setting = async (env: Env, key: string) =>
   env.store.kv.get(key);
@@ -199,7 +207,8 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
           quantity_available: s.quantity_available,
           start_time: s.start_time,
           // Served through the app (below), so the dashboard's CSP stays 'self' only.
-          image_url: s.image_url ? `/api/listings/${s.item_id}/image` : null,
+          // The version changes with the eBay address, so a new main photo isn't hidden by the browser's cache.
+          image_url: s.image_url ? `/api/listings/${s.item_id}/image?v=${pictureVersion(s.image_url)}` : null,
           taken_at: s.taken_at,
           floor_price: i?.floor_price ?? null,
           collection_only: i ? i.collection_only : null,
@@ -211,6 +220,11 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   }
 
   if (path === "/listings/refresh" && method === "POST") return json(await snapshotListings(env));
+
+  // "Edit photos" on a live listing (src/listingphotos.ts): anyone who can make a new listing; eBay changes only
+  // through a photos label and the write gate.
+  const listingPhotos = await handleListingPhotos(env, request, path, user);
+  if (listingPhotos) return listingPhotos;
 
   // A listing's main picture, fetched from eBay's picture host and cached by the browser for a day.
   const listingImage = path.match(/^\/listings\/(\d{6,20})\/image$/);

@@ -15,7 +15,8 @@ Decided 2026-11-02, replacing the earlier rule that covered only prices and mess
 | `create_listing` | Publish a new listing | Trading `AddFixedPriceItem` (Inventory `publishOffer` from Phase 8) | **Locked** |
 | `end_listing` | End a listing early | Trading `EndFixedPriceItem` | **Locked** |
 | `policy` | Return, shipping or payment business policy | Account API | **Locked** |
-| `revise` | Title, item specifics, description, photos, condition text | Trading `ReviseFixedPriceItem` | Eligible |
+| `revise` | Title, item specifics, description, condition text | Trading `ReviseFixedPriceItem` | Eligible |
+| `photos` | A live listing's photos (order, edits, removed, added), from Edit photos: filed and approved by the same tap | Media `createImageFromFile` for new and edited photos, then Trading `ReviseFixedPriceItem` with `PictureDetails` only | **Locked** |
 | `promote` | Promoted Listings ad rate (2% to 4%) | Marketing `createCampaign`, `createAdByListingId`, `updateBid`, `deleteAd` | **Locked** |
 | `relist` | Relist an ended, unsold item with no changes | Trading `RelistFixedPriceItem` | Eligible |
 

@@ -23,7 +23,7 @@ import { EASE_OUT, Icons, SPRING, Toasts, useFocusFlow, useToasts } from "./ui";
 
 // ---- The draft, as the server sends it (src/drafts.ts, view) ----
 
-interface DraftPhoto {
+export interface DraftPhoto {
   id: string;
   url: string;
   originalUrl: string;
@@ -33,6 +33,8 @@ interface DraftPhoto {
   hash: string | null;
   edited?: { at: number; edits: string[]; issues?: string[] } | null;
   use_edited?: boolean;
+  /** A live listing's photo, as read from eBay (Edit photos). */
+  ebay_url?: string | null;
 }
 interface Review {
   product: string;
@@ -61,7 +63,7 @@ interface Aspect {
   values: string[];
   selectionOnly: boolean;
 }
-interface Draft {
+export interface Draft {
   id: string;
   status: "open" | "submitted" | "published" | "abandoned";
   created_by: string;
@@ -89,6 +91,8 @@ interface Draft {
   parcelPlan?: { at: number; item: { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightKg: number | null; source: "spec" | "estimate" | "unknown" }; packaging: string; confidence: "high" | "medium" | "low"; missing: string[]; by: "claude" | "you" } | null;
   proposal_id?: string | null;
   item_id?: string | null;
+  /** Set on a live listing's photo edit (Edit photos, web/src/listing/editphotos.tsx). */
+  edit_of?: { itemId: string; title: string; urls: string[] } | null;
 }
 
 const MAX_PHOTOS = 24;
@@ -147,7 +151,7 @@ function openDraft(id: string | null) {
   scrollTo({ top: 0 });
 }
 /** A photo's address, changing when its chosen version does (photos are cached privately for an hour). */
-const photoSrc = (p: DraftPhoto) => `${p.url}?v=${p.use_edited && p.edited ? `e${p.edited.at}` : "o"}`;
+export const photoSrc = (p: DraftPhoto) => `${p.url}?v=${p.use_edited && p.edited ? `e${p.edited.at}` : "o"}`;
 
 /** Sends one prepared photo (or a tidied copy); the server checks it again and strips metadata a second time. */
 async function sendJpeg(path: string, blob: Blob): Promise<Draft> {
@@ -384,7 +388,7 @@ function Drafts({ onSignedOut }: ScreenProps) {
   );
 }
 
-interface Pending {
+export interface Pending {
   key: string;
   file: File;
   url: string;
@@ -396,64 +400,15 @@ interface Pending {
 const emptyFacts = (): Facts => ({ condition: null, works: null, marks: null, included: null, missing: null, other: null, answers: {} });
 const sameFacts = (a: Facts, b: Facts) => JSON.stringify(a) === JSON.stringify(b);
 
-function Wizard({ id, me, onSignedOut, onChanged, go }: ScreenProps & { id: string }) {
-  useFocusFlow();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [step, setStep] = useState(0);
-  const [dir, setDir] = useState(1);
-  const [busy, setBusy] = useState<string | null>(null);
+/**
+ * New photos for a draft: each is checked on the phone, then uploaded at once, or held for Retake, Keep anyway or
+ * Discard when the check finds a serious problem. Shared by the wizard and Edit photos (listing/editphotos.tsx).
+ */
+export function usePhotoUploads(id: string, draft: Draft | null, take: (d: Draft) => Draft, onSignedOut: () => void, toasts: { push: (tone: any, text: string, ms?: number) => void }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [grades, setGrades] = useState<Record<string, PhotoGrade>>({});
-  const [facts, setFacts] = useState<Facts>(emptyFacts());
-  const [postage, setPostage] = useState<PostageForm | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [missingFor404, setMissing] = useState(false);
-  const toasts = useToasts();
-  const camRef = useRef<HTMLInputElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const draftRef = useRef<Draft | null>(null);
   draftRef.current = draft;
-
-  const fail = (e: unknown) => {
-    if (e instanceof SignedOut) return onSignedOut();
-    toasts.push("bad", (e as Error).message || "Something went wrong", 6000);
-  };
-  const take = (d: Draft) => {
-    setDraft(d);
-    return d;
-  };
-  const load = () => api<Draft>(`/drafts/${id}`).then(take);
-
-  useEffect(() => {
-    load()
-      .then((d) => {
-        setStep(reached(d));
-        setFacts(d.facts ?? emptyFacts());
-      })
-      .catch((e) => (/not found/i.test((e as Error).message) ? setMissing(true) : fail(e)));
-  }, [id]);
-
-  /** Runs one server step, then shows the updated draft. */
-  const run = async (name: string, fn: () => Promise<Draft | { note?: string } | unknown>, done?: string) => {
-    setBusy(name);
-    try {
-      const out: any = await fn();
-      if (out && typeof out === "object" && "photos" in out) take(out as Draft);
-      else await load();
-      if (out?.note) toasts.push("good", out.note, 6000);
-      else if (done) toasts.push("good", done, 3200);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  };
-  const post = (path: string, body: unknown = {}) => api<Draft>(`/drafts/${id}${path}`, { body });
-  const job = (path: string) => apiJob<Draft>(`/drafts/${id}${path}`, {}, () => toasts.push("info", "Working on it in the background. It's safe to leave; you'll get a notification.", 5000));
-
-  // ---- Photos ----
   const update = (key: string, patch: Partial<Pending>) => setPending((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)));
   const drop = (key: string) =>
     setPending((ps) => {
@@ -499,6 +454,63 @@ function Wizard({ id, me, onSignedOut, onChanged, go }: ScreenProps & { id: stri
       }
     }
   };
+  return { pending, grades, setGrades, add, send, drop };
+}
+
+function Wizard({ id, me, onSignedOut, onChanged, go }: ScreenProps & { id: string }) {
+  useFocusFlow();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [step, setStep] = useState(0);
+  const [dir, setDir] = useState(1);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [facts, setFacts] = useState<Facts>(emptyFacts());
+  const [postage, setPostage] = useState<PostageForm | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [missingFor404, setMissing] = useState(false);
+  const toasts = useToasts();
+  const camRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const fail = (e: unknown) => {
+    if (e instanceof SignedOut) return onSignedOut();
+    toasts.push("bad", (e as Error).message || "Something went wrong", 6000);
+  };
+  const take = (d: Draft) => {
+    setDraft(d);
+    return d;
+  };
+  const load = () => api<Draft>(`/drafts/${id}`).then(take);
+
+  useEffect(() => {
+    load()
+      .then((d) => {
+        setStep(reached(d));
+        setFacts(d.facts ?? emptyFacts());
+      })
+      .catch((e) => (/not found/i.test((e as Error).message) ? setMissing(true) : fail(e)));
+  }, [id]);
+
+  /** Runs one server step, then shows the updated draft. */
+  const run = async (name: string, fn: () => Promise<Draft | { note?: string } | unknown>, done?: string) => {
+    setBusy(name);
+    try {
+      const out: any = await fn();
+      if (out && typeof out === "object" && "photos" in out) take(out as Draft);
+      else await load();
+      if (out?.note) toasts.push("good", out.note, 6000);
+      else if (done) toasts.push("good", done, 3200);
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const post = (path: string, body: unknown = {}) => api<Draft>(`/drafts/${id}${path}`, { body });
+  const job = (path: string) => apiJob<Draft>(`/drafts/${id}${path}`, {}, () => toasts.push("info", "Working on it in the background. It's safe to leave; you'll get a notification.", 5000));
+
+  // ---- Photos ----
+  const { pending, grades, setGrades, add, send, drop } = usePhotoUploads(id, draft, take, onSignedOut, toasts);
   const order = async (photoId: string, by: number) => {
     const ids = draft!.photos.map((p) => p.id);
     const i = ids.indexOf(photoId);
@@ -726,7 +738,7 @@ function ItsName({ draft, onSave }: { draft: Draft; onSave: (title: string) => v
   );
 }
 
-function PhotoTips({ draft, grades }: { draft: Draft; grades: Record<string, PhotoGrade> }) {
+export function PhotoTips({ draft, grades }: { draft: Draft; grades: Record<string, PhotoGrade> }) {
   const graded = draft.photos.map((p) => grades[p.id]).filter(Boolean);
   const avg = graded.length ? Math.round(graded.reduce((n, g) => n + g.score, 0) / graded.length) : 0;
   const icons = [Icons.sun, Icons.box, Icons.focus, Icons.camera, Icons.grid, Icons.eye];
@@ -763,7 +775,7 @@ function PhotoTips({ draft, grades }: { draft: Draft; grades: Record<string, Pho
   );
 }
 
-function PhotosStep(props: {
+export function PhotosStep(props: {
   draft: Draft;
   open: boolean;
   pending: Pending[];

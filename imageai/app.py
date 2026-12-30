@@ -157,7 +157,7 @@ def erase(img: Image.Image, mask_img: Image.Image) -> bytes:
 # overlapping tiles so memory stays flat, then brought down to the target with Lanczos. At most 2x
 # oversampling: a larger photo is shrunk first so a 4x pass never exceeds twice the target (speed on a CPU).
 #
-# The point is quality, not only size (K, 2026-11-13): a small photo is enlarged up to 2400px, and a photo
+# The point is quality, not only size: a small photo is enlarged up to 2400px, and a photo
 # that's already full size keeps its size and gets the same pass, which restores detail and removes blur,
 # noise and JPEG blocks (half-size in, 4x, back down to the original: about the cost of a 1200px enlarge).
 

@@ -138,7 +138,7 @@ describe("the poll", () => {
     expect(p.reason).toBe("Full asking price.");
   });
 
-  it("reads every page, and drops K's own offers as a buyer", async () => {
+  it("reads every page, and drops the seller's own offers as a buyer", async () => {
     ebay.account = (page) => account(LIVE, page === 1 ? one({ id: "x1", role: "Buyer" }) : one({ id: "x2", role: "Seller" })).replace("<Ack>", "<PaginationResult><TotalNumberOfPages>2</TotalNumberOfPages></PaginationResult><Ack>");
     expect((await pollInbox(env)).offers).toBe(1);
     const [poll] = await env.store.messages.polls();
@@ -265,7 +265,7 @@ describe("sales", () => {
     lineItems: [{ legacyItemId: LIVE, title: "Thing", quantity: 1, lineItemCost: { value: "10.00" } }],
   });
 
-  it("says nothing about orders from before, then tells K once about a new one", async () => {
+  it("says nothing about orders from before, then tells the owner once about a new one", async () => {
     const before = Date.now() - 60_000;
     const after = Date.now() + 5000;
     ebay.orders = [order("old", before)];

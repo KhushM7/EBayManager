@@ -4,12 +4,12 @@ import { proposeAndNotify } from "./proposals";
 import { WATCHER_OFFER } from "./rules";
 import { r2 } from "./util";
 
-// Offers to interested buyers (K, 2026-11-15; since 2026-11-30 whenever eBay says a listing is eligible, watched
+// Offers to interested buyers (since 2026-11-30 whenever eBay says a listing is eligible, watched
 // or not: eBay sends it to its watchers and anyone else it counts as interested). A small offer reminds them it's
-// there. So the discount is as little as eBay allows (WATCHER_OFFER: 5%, eBay's minimum and K's maximum; should
+// there. So the discount is as little as eBay allows (WATCHER_OFFER: 5%, eBay's minimum and the owner's maximum; should
 // the two ever differ, it starts at the minimum and goes up a point each time the
-// listing is offered again unsold, never above 5%), never under K's floor. Each offer is an `offer_to_watchers`
-// proposal K approves (a locked kind); the write gate sends it and refuses any other percentage.
+// listing is offered again unsold, never above 5%), never under the floor. Each offer is an `offer_to_watchers`
+// proposal for approval (a locked kind); the write gate sends it and refuses any other percentage.
 
 const DAY = 86_400_000;
 
@@ -20,7 +20,7 @@ export interface WatcherOfferInput {
   floor: number | null;
   /** Offers already sent for this listing. */
   sentBefore: number;
-  /** When K last rejected an offer for this listing: that holds offers back for the cooldown. */
+  /** When an offer for this listing was last rejected: that holds offers back for the cooldown. */
   lastRejectedAt: number | null;
   /** A price change is waiting or was just applied: the offer would be a percentage off a price about to move. */
   priceMoving: boolean;
@@ -35,9 +35,9 @@ export interface WatcherOffer {
 
 /**
  * The offer to send for a listing eBay says is eligible, or why none. Pure. Whenever eBay says a listing can take
- * an offer, one is proposed (K, 2026-11-30): watchers or not (eBay also counts people who put it in their basket),
- * however long it's been listed and however recently the last one went out. Only K's floor, a price change still
- * in progress, and K's own rejection in the last two weeks hold it back.
+ * an offer, one is proposed: watchers or not (eBay also counts people who put it in their basket),
+ * however long it's been listed and however recently the last one went out. Only the floor, a price change still
+ * in progress, and a rejection in the last two weeks hold it back.
  */
 export function watcherOffer(i: WatcherOfferInput): WatcherOffer | { skip: string } {
   const now = i.now ?? Date.now();
@@ -46,7 +46,7 @@ export function watcherOffer(i: WatcherOfferInput): WatcherOffer | { skip: strin
   // As little off as possible: 2%, then a point more each time it's offered again, up to 5%.
   let percent = Math.min(WATCHER_OFFER.maxPercent, WATCHER_OFFER.minPercent + i.sentBefore);
   const priceAt = (p: number) => r2(i.price * (1 - p / 100));
-  // Never under K's floor: step back down to the smallest discount that stays above it.
+  // Never under the floor: step back down to the smallest discount that stays above it.
   while (i.floor != null && percent > WATCHER_OFFER.minPercent && priceAt(percent) < i.floor) percent--;
   if (i.floor != null && priceAt(percent) < i.floor) return { skip: `even ${percent}% off would be under your floor of £${i.floor.toFixed(2)}` };
   const offerPrice = priceAt(percent);
@@ -65,7 +65,7 @@ export const WATCHER_MESSAGE = "Thanks for your interest in this. Here's a littl
 
 /**
  * Nightly: for each live listing eBay says can take an offer to its interested buyers, file one
- * `offer_to_watchers` proposal when the rules above allow. Reads eBay only; nothing is sent until K approves.
+ * `offer_to_watchers` proposal when the rules above allow. Reads eBay only; nothing is sent until it's approved.
  * eligible ids are logged by the nightly's eligible_offers step.
  */
 export async function reviewWatcherOffers(

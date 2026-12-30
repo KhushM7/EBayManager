@@ -128,7 +128,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   const photoAi = path.match(/^\/photo-ai\/([a-z_]+)$/);
   if (photoAi) return handlePhotoAi(env, request, photoAi[1]);
 
-  // The people are set by K with scripts/people.mjs; here the owner can only see them and sign them out.
+  // The people are set with scripts/people.mjs; here the owner can only see them and sign them out.
   if (path === "/events" && method === "GET") return owner ? json(await lastRuns(env)) : ownerOnly();
   if (path === "/people" && method === "GET") return owner ? json({ people: await listPeople(env) }) : ownerOnly();
   const person = path.match(/^\/people\/([\w-]+)\/signout$/);
@@ -238,7 +238,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's floor and facts for one listing. Facts are used by listing edits and reply drafts, cited "from K".
+  // The floor and facts for one listing. Facts are used by listing edits and reply drafts, cited "from K".
   const itemSettings = path.match(/^\/items\/(\d{6,20})\/settings$/);
   if (itemSettings && method === "POST") {
     if (!owner) return ownerOnly();
@@ -247,7 +247,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     if (floor != null && !(floor > 0 && floor < 100_000)) return json({ error: "Floor must be a price in pounds" }, 400);
     const notes = typeof b.notes === "string" ? b.notes.trim().slice(0, 2000) || null : null;
     await env.store.listings.setFloorAndNotes(itemSettings[1], floor, notes);
-    // K's own price is only cleared here (it's set from the Inbox, when nothing comparable has sold).
+    // The own price is only cleared here (it's set from the Inbox, when nothing comparable has sold).
     if (b.clearOwnPrice === true) await env.store.listings.setOwnPrice(itemSettings[1], null);
     return json({ ok: true, floorPrice: floor, notes });
   }
@@ -280,7 +280,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     // Anyone can pause; only the owner can resume.
     if (!paused && !owner) return ownerOnly();
     await setWritesPaused(env, Boolean(paused));
-    // Resuming applies what K approved while paused.
+    // Resuming applies what was approved while paused.
     const applied = paused ? [] : await applyApproved(env);
     return json({ writesPaused: Boolean(paused), applied });
   }
@@ -347,7 +347,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // From a price check on Listings (owner): file the engine's price as a label, or set K's own price when
+  // From a price check on Listings (owner): file the engine's price as a label, or set an own price when
   // nothing comparable has sold. Both go through the usual price proposal; nothing here writes to eBay.
   if ((path === "/pricing/propose" || path === "/pricing/own") && method === "POST") {
     if (!owner) return ownerOnly();
@@ -380,13 +380,13 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   if (bundles) return bundles;
 
   // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. None of these write to eBay:
-  // an answer is saved as K's facts, and a Claude draft files ordinary proposals for approval.
+  // an answer is saved as the owner's facts, and a Claude draft files ordinary proposals for approval.
   if (path === "/todos" && method === "GET") {
     const status = url.searchParams.get("status") ?? "open";
     if (!["open", "done", "dismissed", "resolved"].includes(status)) return json({ error: "Bad status" }, 400);
     const order = { answer: 0, claude: 1, you: 2 } as const;
     // Once, the first time: the to-dos from the audit report saved before to-dos existed (no eBay or Claude
-    // calls; K's choice on 2026-11-05 rather than running the audit again).
+    // calls; the owner's choice, rather than running the audit again).
     if (status === "open" && !(await env.store.todos.any())) {
       const report = await latestReport(env);
       if (report) await fileAuditTodos(env, report, Date.now());
@@ -443,15 +443,15 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
       return json({ ok: true, note, id: r.id });
     }
     if (action === "answer") {
-      // Facts are K's own words about K's items, so only K answers (as for the facts box).
+      // Facts are the owner's own words about their items, so only the owner answers (as for the facts box).
       if (!owner) return ownerOnly();
       if (todo.kind !== "answer" || !todo.item_id) return json({ error: "This to-do doesn't take an answer" }, 400);
       const { text } = await body(request);
       const answer = typeof text === "string" ? text.trim().slice(0, 1000) : "";
       if (!answer) return json({ error: "Write an answer" }, 400);
       if (todo.code === "own_price" || todo.code === "own_price_review" || todo.code === "price_gap") {
-        // Nothing comparable has sold: K's price becomes the listing's own price. If the listing isn't at it, the
-        // usual price proposal (floor, step and engine checks; K approves) puts it there.
+        // Nothing comparable has sold: the owner's price becomes the listing's own price. If the listing isn't at it, the
+        // usual price proposal (floor, step and engine checks; then approval) puts it there.
         const price = parsePrice(answer);
         if (price == null) return json({ error: "Give a price, for example 65" }, 400);
         const itemId = todo.item_id;
@@ -496,7 +496,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's reply style guide: everyone can read it; only K edits or relearns it (it's K's voice).
+  // The reply style guide: everyone can read it; only the owner edits or relearns it (it's the owner's voice).
   if (path === "/style" && method === "GET") return json({ style: await getStyle(env) });
   if (path === "/style" && method === "POST") {
     if (!owner) return ownerOnly();
@@ -504,7 +504,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     if (typeof b.style !== "object" || !b.style) return json({ error: "Send the guide" }, 400);
     return run(async () => json({ style: await editStyle(env, b.style, user.name) }));
   }
-  // K's standing rules for how listings are written (src/guidance.ts): the owner's alone, to read and to change.
+  // The standing rules for how listings are written (src/guidance.ts): the owner's alone, to read and to change.
   // They steer what Claude writes for everyone, so a manager can neither see the box nor reach these.
   if (path === "/listing-rules" || path.startsWith("/listing-rules/")) {
     if (!owner) return ownerOnly();
@@ -564,7 +564,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's Claude credit balance, from the Claude Console, so Settings can show what's left.
+  // The Claude credit balance, from the Claude Console, so Settings can show what's left.
   if (path === "/usage/credit" && method === "POST") {
     if (!owner) return ownerOnly();
     const b = await body(request);

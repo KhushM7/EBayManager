@@ -28,7 +28,7 @@ import { aiNotSetUp, photoAi, PhotoAiError, type AiOp } from "./photoai";
 import { ADJUST_RANGE, adjustEdits, applyAdjust, autoAdjust, isNeutral, NO_ADJUST, type Adjust, type AdjustKey } from "./pixels";
 import type { TidyOptions } from "./tidy";
 
-// The photo editor (K, 2026-11-13): a full-screen, always-dark editing suite in the spirit of iOS Photos and
+// The photo editor: a full-screen, always-dark editing suite in the spirit of iOS Photos and
 // Lightroom. The photo is the hero; tools are icons in three tabs (Crop, Adjust, Magic) whose controls slide up
 // above the tab bar (a sidebar on a desktop). Every change is undoable, the original photo is always kept (the
 // wizard saves an edited copy the person can switch back from), and the photo checks run again on the result.
@@ -154,7 +154,7 @@ function geometryEditsOf(s: EditState): string[] {
 
 /**
  * The photo exactly as it's been edited so far (turned, straightened, cropped, adjusted), as one image: what the
- * Magic tools work on (K, 2026-11-13), so a background removal or upscale sees the crop and the light the user
+ * Magic tools work on, so a background removal or upscale sees the crop and the light the user
  * chose, not the original. The base itself when nothing has been changed on top of it.
  */
 function flatten(s: EditState): HTMLCanvasElement {

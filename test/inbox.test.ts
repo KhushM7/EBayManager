@@ -65,7 +65,7 @@ describe("reply and offer builders", () => {
 });
 
 describe("offer suggestions", () => {
-  it("never accepts or counters below K's floor", () => {
+  it("never accepts or counters below the floor", () => {
     const accept = enforceFloor({ action: "accept", counterPrice: null, message: "", reason: "" }, offer, 10);
     expect(accept).toMatchObject({ action: "counter", counterPrice: 10 });
     expect(accept.flags).toHaveLength(1);
@@ -115,13 +115,13 @@ describe("inbox poll", () => {
     expect(await pollInbox(env)).toMatchObject({ questions: 2, offers: 1 });
     const pending = await listProposals(env);
     expect(pending.map((p) => p.kind).sort()).toEqual(["best_offer_response", "message", "message"]);
-    // Without an API key the replies wait for K to write them, and the offer gets the plain suggestion.
+    // Without an API key the replies wait for the owner to write them, and the offer gets the plain suggestion.
     const offerP = pending.find((p) => p.kind === "best_offer_response")!;
     expect(JSON.parse(offerP.payload)).toMatchObject({ action: "counter", counterPrice: 10.5, drafted: false });
     expect(await pollInbox(env)).toMatchObject({ questions: 0, offers: 0 });
   });
 
-  it("lets K write the reply, then sends it on approval", async () => {
+  it("lets the owner write the reply, then sends it on approval", async () => {
     await pollInbox(env);
     const msg = (await listProposals(env)).find((p) => p.kind === "message")!;
     expect(await decide(env, msg.id, "approve")).toMatch(/^Not approved yet: The reply is empty/);
@@ -162,14 +162,14 @@ describe("inbox poll", () => {
     expect(await getProposal(env, msg.id)).toMatchObject({ status: "expired", closed_reason: "answered_on_ebay" });
   });
 
-  it("only lets K edit replies and offer responses", async () => {
+  it("only lets the owner edit replies and offer responses", async () => {
     const p = await createProposal(env, { kind: "price", itemId: "1", payload: { newPrice: 5 } });
     expect(await editProposal(env, p.id, { body: "x" })).toMatch(/can't be edited/);
   });
 });
 
 describe("resuming writes", () => {
-  it("applies what K approved while paused", async () => {
+  it("applies what was approved while paused", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(`<ReviseFixedPriceItemResponse><Ack>Success</Ack></ReviseFixedPriceItemResponse>`)));
     const env = { store: memoryStore(), EBAY_ENV: "sandbox", WRITE_MODE: "approval", EBAY_SITE_ID: "3", NTFY_TOPIC: "", SIGNING_KEY: "k" } as Env;
     await withEbayTokens(env.store);

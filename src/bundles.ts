@@ -10,7 +10,7 @@ import { r2 } from "./util";
 // buyer buys 2, 3 or 4+ of the seller's items: the listings stay separate and buyers mix and match. It is one
 // setting for the whole shop, with a list of excluded listings, and no API was found for it. So the app works out
 // which related listings to include (one group at a time, everything else excluded), what percentages are safe and
-// when to swap groups, and K sets it on eBay by hand, following the guide, then taps "I've done this".
+// when to swap groups, and the seller sets it on eBay by hand, following the guide, then taps "I've done this".
 // Nothing here calls eBay. Waiting time and holding costs play no part in any figure.
 
 const DAY = 86_400_000;
@@ -34,7 +34,7 @@ export const MIN_GROUP_VALUE = 20;
 export interface BundleItem {
   itemId: string;
   title: string;
-  /** The listing's price: what K receives. eBay adds the buyer's fee to it. */
+  /** The listing's price: what the seller receives. eBay adds the buyer's fee to it. */
   price: number;
   quantity: number;
   watchers: number;
@@ -101,10 +101,10 @@ export interface BundleState {
   groups: BundleGroup[];
   dismissed: { itemIds: string[]; at: number }[];
   active: ActiveBundle | null;
-  /** A group K picked to be next, over the assistant's own choice. */
+  /** A group the seller picked to be next, over the assistant's own choice. */
   chosen: string | null;
   snoozed: Record<string, number>;
-  /** Suggestions recently shown, so "I've done this" confirms exactly what K followed. */
+  /** Suggestions recently shown, so "I've done this" confirms exactly what was followed. */
   offered: Suggestion[];
   history: { name: string; itemIds: string[]; tiers: Tier[]; from: number; to: number; orders: number }[];
   claudeAt: number | null;
@@ -119,7 +119,7 @@ const save = (env: Env, s: BundleState) => env.store.kv.setJson(KEY, s);
 
 const PARTS = /\b(spares?|repairs?|faulty|for parts|not working|broken|untested|parts only)\b/i;
 
-/** The largest discount (a multiple of 5) that leaves K at or above the floor and the item at a sensible price. */
+/** The largest discount (a multiple of 5) that leaves the seller at or above the floor and the item at a sensible price. */
 export function maxPercent(i: BundleItem): number {
   let best = 0;
   for (let p = 5; p <= MAX_PERCENT; p += 5) {
@@ -175,7 +175,7 @@ export function examples(items: BundleItem[], tiers: Tier[]) {
       const each = pick.map((i) => r2(i.price * (1 - t.percent / 100)));
       const full = r2(pick.reduce((s, i) => s + buyerPays(i.price), 0));
       const pays = r2(each.reduce((s, p) => s + buyerPays(p), 0));
-      // full and pays include eBay's buyer fee (what buyers see); listed and youGet are K's own prices.
+      // full and pays include eBay's buyer fee (what buyers see); listed and youGet are the seller's own prices.
       return { titles: pick.map((i) => i.title), full, pays, saves: r2(full - pays), listed: r2(pick.reduce((s, i) => s + i.price, 0)), youGet: r2(each.reduce((s, p) => s + p, 0)) };
     };
     const low = of(units.slice(0, t.count));
@@ -309,7 +309,7 @@ const subset = (a: string[], b: string[]) => a.every((x) => b.includes(x));
 /** Dismissed before: the same items, a group around a dismissed one, or part of one. */
 const wasDismissed = (ids: string[], s: BundleState, now: number) => s.dismissed.some((d) => now - d.at < DISMISS_MEMORY && (subset(d.itemIds, ids) || subset(ids, d.itemIds)));
 
-/** K's groups first, then Claude's, then the rules' where they add something. */
+/** The seller's groups first, then Claude's, then the rules' where they add something. */
 export function mergeGroups(s: BundleState, claude: BundleGroup[] | null, rules: BundleGroup[], now: number): BundleGroup[] {
   const theirs = claude ?? s.groups.filter((g) => g.source === "claude");
   const out = s.groups.filter((g) => g.source === "k");
@@ -358,8 +358,8 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
   const current = evaluate(group ?? { id: a.groupId, name: a.name, itemIds: a.itemIds, source: a.source, reason: "", at: a.since }, live);
   const onEbay = a.itemIds.filter((id) => live.has(id));
   // Run down or no longer worth it: fewer than two of its listings can still take part, none has room for a
-  // discount, or what's left is worth too little. Swap to the best other group, or ask K to turn it off; never
-  // silently, and not before K has seen why.
+  // discount, or what's left is worth too little. Swap to the best other group, or ask the seller to turn it off; never
+  // silently, and not before the seller has seen why.
   if (!current.valid) {
     const why = `"${a.name}" ${current.problem ?? "can no longer run"}.`;
     if (best) return make("swap", best, `${why} ${describe(best)}`);
@@ -392,7 +392,7 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
   const cap = Math.min(...items.map(maxPercent));
   const lowered = a.tiers.some((t) => t.percent > cap);
   if (cap < 5 || (!drop.length && !strangers.length && !lowered && !join.length)) return null;
-  // The percentages K set stay, unless one is no longer safe.
+  // The percentages the seller set stay, unless one is no longer safe.
   const tiers = a.tiers.map((t) => ({ ...t, percent: Math.min(t.percent, cap) }));
   const parts = [
     strangers.length ? `${count(strangers.length, "new listing", "new listings")} joined eBay's discount by default and should be excluded` : "",
@@ -404,7 +404,7 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
   return snoozed(x.key) ? null : x;
 }
 
-/** The steps K follows on eBay. eBay's percentages are a dropdown: if one isn't there, the next one down. */
+/** The steps the seller follows on eBay. eBay's percentages are a dropdown: if one isn't there, the next one down. */
 export function guide(x: Suggestion): { where: string; steps: string[] }[] {
   const tiers = x.tiers.map((t) => `${t.count === 4 ? "Buy 4 or more" : `Buy ${t.count}`}: ${t.percent}%`).join(", ");
   const missing = x.tiers.length < 3 ? " The group is too small to reach the other rows: leave those as low as eBay allows." : "";
@@ -522,7 +522,7 @@ export async function reviewBundles(env: Env, now = Date.now(), api?: MessagesAp
       await log(env, "warn", "bundles.claude", { job: "nightly", err: e });
     }
   }
-  // Read again after the call: K may have changed something meanwhile.
+  // Read again after the call: the seller may have changed something meanwhile.
   const { s, live, orders } = await context(env, now);
   s.groups = mergeGroups(s, found, ruleGroups(items, now), now);
   if (found) s.claudeAt = now;
@@ -541,7 +541,7 @@ const findOffered = (s: BundleState, key: string, live: Map<string, BundleItem>,
   return x?.key === key ? x : null;
 };
 
-/** K has set it on eBay: what was followed becomes what's running. False when that suggestion is gone. */
+/** The seller has set it on eBay: what was followed becomes what's running. False when that suggestion is gone. */
 export async function confirmBundle(env: Env, key: string, by: string, now = Date.now()): Promise<boolean> {
   const { s, live, orders } = await context(env, now);
   const x = findOffered(s, key, live, orders, now);
@@ -625,7 +625,7 @@ export async function handleBundles(env: Env, path: string, method: string, body
     if (!old && s.groups.filter((g) => g.source === "k").length >= 30) return reply({ error: "That's the most groups you can keep. Remove one first." }, 400);
     const group: BundleGroup = { id: old?.id ?? `k-${crypto.randomUUID().slice(0, 12)}`, name, itemIds: ids, source: "k", reason: old?.reason || "Your own group.", at: now };
     s.groups = [...s.groups.filter((g) => g.id !== group.id), group];
-    // K putting these together outranks an earlier dismissal of them.
+    // The seller putting these together outranks an earlier dismissal of them.
     s.dismissed = s.dismissed.filter((d) => !subset(d.itemIds, ids) && !subset(ids, d.itemIds));
     await save(env, s);
     return reply(await view(env, now));

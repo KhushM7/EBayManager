@@ -5,7 +5,7 @@ import { ago, money, plural } from "./format";
 import type { ScreenProps } from "./screens";
 import { EASE_OUT, Icons, Ring, SPRING } from "./ui";
 
-// The first-day audit report (src/firstday.ts), K's facts box and K's reply style guide (src/style.ts).
+// The first-day audit report (src/firstday.ts), the facts box and the reply style guide (src/style.ts).
 // Read-only on eBay. What needs doing is in the Inbox (to-dos and labels); this page is the summary and the
 // figures behind it, folded away.
 
@@ -117,7 +117,7 @@ function Published({ p }: { p: NonNullable<ListingAudit["published"]> }) {
   );
 }
 
-/** K's facts about one item (measurements, faults, what's included) and the floor price. On Listings. */
+/** The owner's facts about one item (measurements, faults, what's included) and the floor price. On Listings. */
 export function Facts({ itemId, hasFloor, onSignedOut }: { itemId: string; hasFloor: boolean; onSignedOut: () => void }) {
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState("");
@@ -232,7 +232,7 @@ export function Report({ me, onSignedOut, onChanged, go }: ScreenProps) {
       </>
     );
 
-  // What needs doing lives in the Inbox: to-dos for what only K can do, labels for changes already drafted.
+  // What needs doing lives in the Inbox: to-dos for what only the owner can do, labels for changes already drafted.
   const toDo = report.findings.filter((f) => f.fix === "you").length + report.listings.filter((l) => l.findings.some((f) => f.fix === "claude")).length;
   const failed = Object.entries(report.steps).filter(([, v]) => v.startsWith("failed"));
   const returns = report.settings.policies?.returns ?? [];
@@ -481,7 +481,7 @@ export function Report({ me, onSignedOut, onChanged, go }: ScreenProps) {
 
 // ---------------------------------------------------------------- The reply style guide
 
-/** K's reply style guide, on Settings. */
+/** The reply style guide, on Settings. */
 export function StyleCard({ owner, onSignedOut }: { owner: boolean; onSignedOut: () => void }) {
   const [style, setStyle] = useState<Style | null | undefined>(undefined);
   const [draft, setDraft] = useState<Record<string, string> | null>(null);

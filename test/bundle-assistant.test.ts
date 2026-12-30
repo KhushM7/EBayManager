@@ -50,7 +50,7 @@ describe("which listings belong together", () => {
 });
 
 describe("percentages", () => {
-  it("keep what K gets at or above the floor, and the price sensible", () => {
+  it("keep what the seller gets at or above the floor, and the price sensible", () => {
     const i = item("1", "x", { price: 20, floor: 16, sensible: 1 });
     const p = maxPercent(i);
     expect(20 * (1 - p / 100)).toBeGreaterThanOrEqual(16);
@@ -68,7 +68,7 @@ describe("percentages", () => {
     expect(tiersFor(slow).map((t) => t.percent)).toEqual([10, 15, 20]);
   });
 
-  it("are explained in pounds, what the buyer pays and what K gets", () => {
+  it("are explained in pounds, what the buyer pays and what the seller gets", () => {
     const [e] = examples([item("1", "a", { price: 10 }), item("2", "b", { price: 20 })], [{ count: 2, percent: 10 }]);
     expect(e.low).toMatchObject({ full: 32.3, pays: 29.09, saves: 3.21 });
     expect(e.low.youGet).toBe(27);
@@ -131,7 +131,7 @@ describe("a group that has shrunk or is worth too little", () => {
     expect(evaluate({ id: "g", name: "g", itemIds: ["1001", "1002"], source: "rules", reason: "", at: 0 }, map(games)).problem).toBeNull();
   });
 
-  it("asks K to turn it off when one sold and the rest are worth too little, and nothing else is ready", () => {
+  it("asks the seller to turn it off when one sold and the rest are worth too little, and nothing else is ready", () => {
     const live = map([hockey, chess]);
     const s: BundleState = { ...emptyBundles(), groups: ruleGroups([hockey, chess], NOW), active: active(34) };
     const x = suggest(s, live, 0, NOW)!;
@@ -156,7 +156,7 @@ describe("a group that has shrunk or is worth too little", () => {
     expect(reachable(tiers, [hockey])).toEqual([]);
   });
 
-  it("shows the buyer's total with the fee, K's listed total and what K gets", () => {
+  it("shows the buyer's total with the fee, the seller's listed total and what the seller gets", () => {
     const [e] = examples([hockey, chess], [{ count: 2, percent: 10 }]);
     expect(e.low).toMatchObject({ full: 15.16, pays: 13.67, saves: 1.49, listed: 13.98, youGet: 12.58 });
   });

@@ -150,7 +150,7 @@ describe("the audit with published specs", () => {
     expect(a.findings.map((f) => f.title)).not.toContain("Thin description");
   });
 
-  it("sends specifics found online to Claude, and the missing measurements to Claude too (from K's facts)", () => {
+  it("sends specifics found online to Claude, and the missing measurements to Claude too (from the seller's facts)", () => {
     const published = {
       itemId: "1", title: "", at: 0, exact: true, product: "Techlink Arena AA110B", note: "", dropped: 0, costUsd: 0,
       specs: [

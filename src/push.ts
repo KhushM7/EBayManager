@@ -68,7 +68,7 @@ export interface PushMessage {
   title: string;
   body: string;
   tag?: string;
-  /** Signed decide URLs; the service worker POSTs one when K taps Approve or Reject on the notification. */
+  /** Signed decide URLs; the service worker POSTs one when someone taps Approve or Reject on the notification. */
   approveUrl?: string;
   rejectUrl?: string;
 }

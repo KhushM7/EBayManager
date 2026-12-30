@@ -1,6 +1,6 @@
-// Sets who can sign in (docs/security.md). K runs this; the app itself can't add or change anyone.
+// Sets who can sign in (docs/security.md). The owner runs this; the app itself can't add or change anyone.
 //
-//   node scripts/people.mjs sandbox add --email you@example.com --name K --role owner
+//   node scripts/people.mjs sandbox add --email you@example.com --name Alex --role owner
 //   node scripts/people.mjs sandbox new-code --email you@example.com     (a lost or new phone)
 //   node scripts/people.mjs sandbox change-email --email typo@example.co --to you@example.com   (same authenticator)
 //   node scripts/people.mjs sandbox remove --email them@example.com

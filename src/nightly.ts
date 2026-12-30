@@ -25,7 +25,7 @@ import { cleanUpDrafts } from "./drafts";
 import { writeExports } from "./ro/export";
 
 // The 02:00 run: read eBay, score listing health by rule, and send only flagged listings to Haiku, which may
-// file proposals for K. Each step runs on its own, so one failure (Sandbox has no traffic data, say) doesn't
+// file proposals for approval. Each step runs on its own, so one failure (Sandbox has no traffic data, say) doesn't
 // stop the rest. The outcome is kept in settings.last_nightly for the Metrics screen.
 
 const MAX_TRIAGED_PER_NIGHT = 5;
@@ -36,7 +36,7 @@ export const REVISE_QUIET_DAYS = 7;
 
 /**
  * Listings with a recent listing edit: triage mustn't propose another. While changes are off an approved dry
- * run doesn't change eBay, so triage would otherwise read the old listing and undo K's approved edit (2026-11-05:
+ * run doesn't change eBay, so triage would otherwise read the old listing and undo an approved edit (2026-11-05:
  * a review removed unsupported specifics from the Maono listing and the same night's triage put them back).
  */
 export async function recentlyRevised(env: Env, now: number, kind: "revise" | "price" = "revise"): Promise<Set<string>> {
@@ -248,7 +248,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
         onLadder++;
         continue;
       }
-      // A listing triaged in the last week with nothing changed since (same flags, title, price, K's settings,
+      // A listing triaged in the last week with nothing changed since (same flags, title, price, the owner's settings,
       // labels waiting and edit limits) keeps that night's note instead of the same run again.
       const l = await env.store.listings.latest(f.itemId);
       const s = await env.store.listings.getSettings(f.itemId);
@@ -308,7 +308,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     const live = rows.map((l) => ({ itemId: l.item_id, title: l.title }));
     if (!live.length) return "skipped: no listings read";
     const r = await closeStaleTodos(env, live, at);
-    // Listings on K's own price get a reminder after 30 days unsold.
+    // Listings on an own price get a reminder after 30 days unsold.
     const own = await fileOwnPriceReminders(
       env,
       rows.map((l) => ({ itemId: l.item_id, title: l.title, price: l.price, watchers: l.watch_count ?? 0, views7d: l.views_7d ?? null })),
@@ -328,7 +328,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
   // New-listing drafts untouched for 30 days are abandoned and their photos deleted (docs/add-listing.md).
   await step(steps, "drafts", async () => cleanUpDrafts(env, at));
 
-  // The first-day audit runs once, on the first night after the account connects (or K runs it from the app).
+  // The first-day audit runs once, on the first night after the account connects (or the owner runs it from the app).
   await step(steps, "first_day_audit", async () => {
     if (await auditDone(env)) return "already done";
     const r = await runFirstDayAudit(env);

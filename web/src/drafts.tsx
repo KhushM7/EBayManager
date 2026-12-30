@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { api, SignedOut, type Proposal } from "./api";
 import { money } from "./format";
 
-// K's edits to drafts before approving: the reply to a buyer, or the answer to a Best Offer.
+// The owner's edits to drafts before approving: the reply to a buyer, or the answer to a Best Offer.
 
 export const EDITABLE = ["message", "new_message", "best_offer_response"];
 

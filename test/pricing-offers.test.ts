@@ -44,7 +44,7 @@ describe("offers against the engine", () => {
     expect(ask(15).action).toBe("decline");
   });
 
-  it("never goes below K's floor or the market's value floor", () => {
+  it("never goes below the seller's floor or the market's value floor", () => {
     expect(ask(37.5, { floor: 39 })).toMatchObject({ action: "counter", reservation: 39 });
     const slow = decision({ options: decision().options.map((o) => ({ ...o, expectedValue: 20 })) });
     expect(answerOffer({ offer: 30, asking: 45, decision: slow, market, postage: 4, floor: null })!.reservation).toBe(34);
@@ -60,7 +60,7 @@ describe("price proposals come from the engine", () => {
   const record = (e: Env, d: Decision, at = Date.now()) =>
     e.store.pricing.recordDecision({ item_id: "111", at, grp: "g", strategy: d.strategy, price: d.price, total: d.total, market_price: 44, predicted_days: 20, result: JSON.stringify({ decision: d }) });
 
-  it("refuses without a recent check, off the engine's options, or when it's asking K", async () => {
+  it("refuses without a recent check, off the engine's options, or when it's asking the owner", async () => {
     const e = env();
     await expect(enginePriceCheck(e, "111", 40)).rejects.toThrow(/Run price_check/);
     await record(e, decision(), Date.now() - 4 * 86_400_000);

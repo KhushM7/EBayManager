@@ -7,8 +7,8 @@ import { memoryPhotoStore } from "../src/photos";
 import { cleanFacts, cleanReview, listingPayload, PARCEL_SYSTEM, planPostage, roundedParcel, savePostage } from "../src/newlisting";
 import { fitsSize, PARCEL_SIZES, recommendSize, sizeByCode, sizeName } from "../src/postage";
 
-// Postage done for K (2026-11-06): the packed parcel worked out, the Simple Delivery size from eBay's own list
-// (K's screenshot), a courier quote for what Simple Delivery can't take, and the postage filled in.
+// Postage done for the seller: the packed parcel worked out, the Simple Delivery size from eBay's own list
+// (from a screenshot of eBay's form), a courier quote for what Simple Delivery can't take, and the postage filled in.
 
 const sizeOf = (l: number, w: number, h: number, kg: number) => recommendSize({ lengthCm: l, widthCm: w, heightCm: h, weightKg: kg })?.code ?? null;
 
@@ -28,7 +28,7 @@ describe("choosing the Simple Delivery size", () => {
   it("picks the smallest size the packed parcel fits", () => {
     expect(sizeOf(30, 22, 2, 0.3)).toBe("large_letter_1kg"); // a top in a mailing bag
     expect(sizeOf(25, 18, 4, 0.5)).toBe("small_parcel_1kg"); // a hardback: too thick for a large letter
-    expect(sizeOf(42, 33, 30, 4.4)).toBe("medium_parcel_10kg"); // the boxed air fryer: what eBay recommended to K
+    expect(sizeOf(42, 33, 30, 4.4)).toBe("medium_parcel_10kg"); // the boxed air fryer: what eBay recommended
     expect(sizeOf(60, 45, 40, 14)).toBe("medium_parcel_20kg");
   });
 
@@ -126,7 +126,7 @@ describe("planning the postage", () => {
     expect(JSON.parse(seen[0]).Parcels[0]).toMatchObject({ Weight: 4.4, Length: 42, Width: 33, Height: 30, Value: 32 });
   });
 
-  it("asks K for the measurements when it can't tell, and fills in nothing", async () => {
+  it("asks the seller for the measurements when it can't tell, and fills in nothing", async () => {
     const env = env0();
     await env.store.kv.set("seller_postcode", "SW1A 1AA");
     stubParcel2Go([]);
@@ -154,7 +154,7 @@ describe("planning the postage", () => {
     expect((await planPostage(env, await draft(env, 899), api)).postage!.mode).toBe("courier");
   });
 
-  it("keeps K's own size choice, and works one out when K only changes the measurements", async () => {
+  it("keeps the seller's own size choice, and works one out when only the measurements change", async () => {
     const env = env0();
     const id = await draft(env);
     const mine = await savePostage(env, id, { cost: 6, postcode: "SW1A 1AA", size: "medium_parcel_20kg", parcel: { lengthCm: 42, widthCm: 33, heightCm: 30, weightKg: 4.4 } });
@@ -163,14 +163,14 @@ describe("planning the postage", () => {
     expect(worked.postage).toMatchObject({ mode: "simple_delivery", size: "small_parcel_1kg", sizeBy: "app" });
   });
 
-  it("offers collection as well as postage unless K turns it off", async () => {
+  it("offers collection as well as postage unless the seller turns it off", async () => {
     const env = env0();
     const id = await draft(env);
     expect((await savePostage(env, id, { cost: 6, postcode: "SW1A 1AA" })).postage).toMatchObject({ collectionOffered: true, collectionOnly: false });
     expect((await savePostage(env, id, { cost: 6, postcode: "SW1A 1AA", collectionOffered: false })).postage).toMatchObject({ collectionOffered: false });
   });
 
-  it("puts what K does in Seller Hub after publishing in the listing's label", async () => {
+  it("puts what the seller does in Seller Hub after publishing in the listing's label", async () => {
     const env = env0();
     const id = await draft(env);
     await env.store.drafts.patch(id, { category: { id: "1", name: "Fryers", path: "" }, listing: { title: "Air fryer", description: "x", specifics: [], dropped: [], at: 1, editedByK: false } }, 1);

@@ -28,11 +28,11 @@ import { specsFor, type SpecLookup } from "./specs";
 import { fileAuditTodos } from "./todos";
 
 // The first-day audit (docs/listing-assistant.md): a read-only review of the whole account once it's
-// connected. It reads every active listing in full, the sold history (K's imported Seller Hub sales and eBay's
-// last 90 days), ended-unsold listings, K's past replies and the account settings, and writes a report for
+// connected. It reads every active listing in full, the sold history (imported Seller Hub sales and eBay's
+// last 90 days), ended-unsold listings, past replies and the account settings, and writes a report for
 // the app. It changes nothing on eBay. Its fixes are normal proposals: price and promotion from the engine,
 // return-policy fixes as `policy` proposals, and title, specifics and description from the Claude listing
-// review, which K starts from the report (one Sonnet run per listing).
+// review, which the owner starts from the report (one Sonnet run per listing).
 
 const DAY = 86_400_000;
 
@@ -48,7 +48,7 @@ export interface Finding {
   code: string;
   title: string;
   detail: string;
-  /** How it gets fixed: a proposal already filed, the Claude listing review, K, or nothing to do. */
+  /** How it gets fixed: a proposal already filed, the Claude listing review, the owner, or nothing to do. */
   fix: FixBy;
 }
 
@@ -77,7 +77,7 @@ export interface ListingAudit {
   promotion: { action: string; rate: number | null; why: string; suggestedRate: number | null; currentRate: number | null } | null;
   /** Fix this listing in place, or end it and list it again with the fixes. */
   advice: { action: "revise" | "relist"; why: string };
-  /** Facts K has written about the item. */
+  /** Facts the owner has written about the item. */
   factsFromK: string | null;
   /** The manufacturer's published specs for the exact product, with sources. */
   published: { product: string | null; exact: boolean; note: string; specs: { name: string; value: string; source: string; sourceTitle: string }[] } | null;
@@ -152,7 +152,7 @@ const FAULT_WORDS = /fault|not working|doesn.?t work|broken|issue|problem|untest
 /**
  * Revise in place or relist? Watchers are lost when a listing ends, so a watched listing is revised (its
  * watchers see the new price and details). One that has sat 90+ days with few watchers and few views has
- * little to lose: ending it and listing it again with the fixes starts it fresh. K decides either way.
+ * little to lose: ending it and listing it again with the fixes starts it fresh. The owner decides either way.
  */
 export function reviseOrRelist(l: { watchers: number; listedDays: number | null; views7d: number | null }): { action: "revise" | "relist"; why: string } {
   if (l.watchers >= 3)
@@ -210,7 +210,7 @@ export function auditListing(
   const add = (code: string, severity: Severity, t: string, detail: string, fix: FixBy, area: Finding["area"] = "listing") =>
     f.push({ area, code, severity, itemId, itemTitle: title, title: t, detail, fix });
 
-  // Rules K set: returns accepted, buyer pays return postage. A listing on a business policy is covered by
+  // The owner's rules: returns accepted, buyer pays return postage. A listing on a business policy is covered by
   // that policy's own finding and proposal.
   if (!returns.businessPolicy && !returns.accepted)
     add("returns", "high", "Returns not accepted", "Your rule is returns always accepted, buyer pays return postage. A policy proposal has been filed.", "proposal", "settings");
@@ -227,7 +227,7 @@ export function auditListing(
   const req = missing.filter((a) => a.required).map((a) => a.name);
   const rec = missing.filter((a) => !a.required).map((a) => a.name);
   if (req.length) add("required_specifics", "high", "Required item specifics missing", req.join(", "), "claude");
-  // Published specs for the exact product fill what they can; only what isn't published needs K.
+  // Published specs for the exact product fill what they can; only what isn't published needs the owner.
   const pub = ctx.published;
   const published = new Set((pub?.specs ?? []).map((s) => s.name.toLowerCase()));
   const fromWeb = [...req, ...rec].filter((n) => published.has(n.toLowerCase()));
@@ -421,7 +421,7 @@ export function settingsFindings(policies: BusinessPolicies | null, seller: Sell
   return f;
 }
 
-/** A `policy` proposal: the return policy that meets K's rule. The write gate has no builder for it yet. */
+/** A `policy` proposal: the return policy that meets the owner's rule. The write gate has no builder for it yet. */
 async function proposeReturnFix(env: Env, target: { policyId?: string; name: string; itemId?: string }, current: object) {
   const pending = await env.store.proposals.listWhere([
     { f: "kind", op: "=", v: "policy" },
@@ -525,7 +525,7 @@ export async function runFirstDayAudit(env: Env, opts: { relearnStyle?: boolean 
   // small becomes a to-do that stays until eBay shows one that fits.
   await stepRun(steps, "postage", async () => (await checkPostageItems(env, items, at)).summary);
 
-  // 5. Sold history: K's imported sales and eBay's orders (the store), with listing dates where known.
+  // 5. Sold history: imported sales and eBay's orders (the store), with listing dates where known.
   let sold = soldSummary([]);
   let unsold: UnsoldAudit[] = [];
   let recent: RecentSale[] = [];
@@ -552,7 +552,7 @@ export async function runFirstDayAudit(env: Env, opts: { relearnStyle?: boolean 
     return `${sold.count} sales`;
   });
 
-  // 6. Messages: K's past replies, and the style guide learned from them (K's own edits are kept).
+  // 6. Messages: past replies, and the style guide learned from them (the owner's own edits are kept).
   let replies: PastReply[] = [];
   let answered = 0;
   let style: StyleGuide | null = await getStyle(env).catch(() => null);
@@ -652,7 +652,7 @@ export async function runFirstDayAudit(env: Env, opts: { relearnStyle?: boolean 
   };
   await env.store.reports.add(at, env.EBAY_ENV, JSON.stringify(report));
 
-  // What needs K becomes Inbox to-dos (src/todos.ts); fixes already filed as labels are left to the labels.
+  // What needs the owner becomes Inbox to-dos (src/todos.ts); fixes already filed as labels are left to the labels.
   await fileAuditTodos(env, report, at);
   const open = (await env.store.todos.list("open")).length;
   await push(

@@ -6,7 +6,7 @@ import { accuracyTable, healthTable, listingsDailyTable, listingsTable, priceDec
 // file (or builds it there and then if the nightly hasn't written one). The same tables, so the same rule: no
 // buyer personal data.
 
-/** Two years: K's imported sales go back to 2025. */
+/** Two years: the imported sales go back to 2025. */
 const EXPORT_DAYS = 730;
 const DAY = 86_400_000;
 

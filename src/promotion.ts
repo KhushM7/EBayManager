@@ -9,10 +9,10 @@ import { PROMOTION_RATE } from "./rules";
 
 // Promotion research (docs/selling-system.md, "Promotion (Promoted Listings)"). Promoted Listings is proposed only
 // when the listing isn't being seen (few search impressions, or hardly any views and no watchers after two
-// weeks: K, 2026-11-15), and a low "general" (cost per sale) rate pays back under the pricing engine's own sale
+// weeks), and a low "general" (cost per sale) rate pays back under the pricing engine's own sale
 // model. A listing people do see and watch doesn't need an ad, however long it has sat: its lever is the price
 // or an offer to its watchers. A saturated market is no longer required, only that the market isn't thin. The rate stays at most half of eBay's suggestion. Every
-// suggestion is a `promote` proposal K approves; promotion never applies automatically (LOCKED_KINDS).
+// suggestion is a `promote` proposal for approval; promotion never applies automatically (LOCKED_KINDS).
 
 export const PROMO = {
   /** eBay's minimum general ad rate, percent. */
@@ -187,7 +187,7 @@ export async function researchPromotion(
     recs = await getAdRecommendations(env, listings.map((l) => l.itemId));
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    // The Recommendation API needs the full sell.inventory permission, which K grants only at go-live.
+    // The Recommendation API needs the full sell.inventory permission, which the owner grants only at go-live.
     errors.push(
       / 403 /.test(msg)
         ? "eBay's suggested ad rates need the full eBay permission granted at go-live, so they're unavailable while read-only (eBay gives none for listings already in a campaign anyway)"
@@ -239,7 +239,7 @@ export async function researchPromotion(
 
 /**
  * Files a `promote` proposal for each listing whose advice is promote, lower or end, unless one is already
- * waiting or K rejected one in the last 14 days. Returns how many were proposed.
+ * waiting or one was rejected in the last 14 days. Returns how many were proposed.
  */
 export async function proposePromotions(env: Env, found: ListingPromotion[], ladder?: Map<string, { rung: string; why: string }>): Promise<number> {
   let n = 0;
@@ -304,12 +304,12 @@ export async function checkPromotions(env: Env): Promise<PromotionCheck> {
   return { found, errors };
 }
 
-// --- The 14-day review (K, 2026-11-15) ---
+// --- The 14-day review ---
 //
 // An ad is there to get the listing seen. Two weeks after a promotion is applied, and every two weeks while it
 // runs, the listing's traffic is compared with what it was when the ad was proposed. If no more people are
 // seeing it, the ad isn't doing its job (and with eBay's attribution it could still take its fee from a sale it
-// didn't cause), so an "end" label is filed for K. If it's working, it stays and K gets a short note.
+// didn't cause), so an "end" label is filed for approval. If it's working, it stays and the owner gets a short note.
 
 export interface Traffic {
   views7d: number | null;

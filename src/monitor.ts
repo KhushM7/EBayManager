@@ -73,7 +73,7 @@ export async function outsideHeartbeat(env: Env, now = Date.now()): Promise<void
 /** For tests. */
 export const resetOutside = () => void (checkedAt = 0);
 
-/** After each poll: three failing in a row is told to K once, unless a service alert already says why. Never throws. */
+/** After each poll: three failing in a row is told to the owner once, unless a service alert already says why. Never throws. */
 export async function notePoll(env: Env, errors: string[], now = Date.now()): Promise<void> {
   try {
     await beat(env, "poll", now);

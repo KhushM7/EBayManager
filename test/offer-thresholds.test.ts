@@ -57,7 +57,7 @@ describe("Best Offer thresholds move with the price", () => {
     expect((await getProposal(env, p.id))?.status).toBe("applied");
   });
 
-  it("never sets a threshold under K's floor", async () => {
+  it("never sets a threshold under the floor", async () => {
     await env.store.listings.mergeSettings("178310678490", { floor_price: 4.6, collection_only: false, notes: null });
     const p = await price();
     await decide(env, p.id, "approve");

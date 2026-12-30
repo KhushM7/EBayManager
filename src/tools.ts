@@ -214,7 +214,7 @@ export const tools: Tool[] = [
         itemSpecifics: a.item_specifics,
         bestOffer: Boolean(a.best_offer),
       };
-      // eBay checks the listing first; a rejected listing never reaches K. Throws with eBay's reason.
+      // eBay checks the listing first; a rejected listing never reaches the owner. Throws with eBay's reason.
       const { fees } = await verifyNewListing(env, payload);
       const out = await proposeAndNotify(
         env,
@@ -262,7 +262,7 @@ export const tools: Tool[] = [
 
 /**
  * A price proposal must be one of the pricing engine's options (within 1%) from a check in the last 3 days,
- * and the engine must not be asking K a question instead. Returns the engine's summary for the reason.
+ * and the engine must not be asking the owner a question instead. Returns the engine's summary for the reason.
  */
 export async function enginePriceCheck(env: Env, itemId: string, price: number): Promise<string> {
   const row = await env.store.pricing.latestDecision(itemId, Date.now() - 3 * 86_400_000);

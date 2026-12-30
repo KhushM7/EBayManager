@@ -8,7 +8,7 @@ import { reviewWatcherOffers, watcherOffer, type WatcherOfferInput } from "../sr
 import { getEligibleForOffers } from "../src/ebay/sell";
 import { LOCKED_KINDS, WATCHER_OFFER } from "../src/rules";
 
-// Offers to watchers and Promoted Listings through the write gate (K, 2026-11-15). The offer is a reminder, so
+// Offers to watchers and Promoted Listings through the write gate. The offer is a reminder, so
 // the discount is as small as possible: 2% to 5%, enforced by the gate whatever a proposal says.
 
 const DAY = 86_400_000;
@@ -16,24 +16,24 @@ const now = Date.parse("2026-11-15T02:00:00Z");
 const input = (over: Partial<WatcherOfferInput> = {}): WatcherOfferInput => ({ price: 40, watchers: 3, listedDays: 20, floor: null, sentBefore: 0, lastRejectedAt: null, priceMoving: false, now, ...over });
 
 describe("the offer to watchers", () => {
-  it("is eBay's minimum and K's maximum, 5%, however often it's sent", () => {
+  it("is eBay's minimum and the owner's maximum, 5%, however often it's sent", () => {
     expect(WATCHER_OFFER).toMatchObject({ minPercent: 5, maxPercent: 5, durationDays: 2 });
     for (const sentBefore of [0, 1, 9]) expect(watcherOffer(input({ sentBefore }))).toMatchObject({ percent: 5, offerPrice: 38 });
   });
 
-  it("goes whenever eBay says so (K, 2026-11-30): no watchers, newly listed or just offered are all fine", () => {
+  it("goes whenever eBay says so: no watchers, newly listed or just offered are all fine", () => {
     expect(watcherOffer(input({ watchers: 0 }))).toMatchObject({ percent: 5, why: expect.stringMatching(/nobody is watching it now, but eBay counts someone as interested/) });
     expect(watcherOffer(input({ listedDays: 3 }))).toMatchObject({ percent: 5 });
     expect(watcherOffer(input({ sentBefore: 1 }))).toMatchObject({ percent: 5 });
   });
 
-  it("waits for a price change, and for two weeks after K rejects one", () => {
+  it("waits for a price change, and for two weeks after one is rejected", () => {
     expect(watcherOffer(input({ priceMoving: true }))).toHaveProperty("skip");
     expect(watcherOffer(input({ lastRejectedAt: now - 5 * DAY }))).toMatchObject({ skip: expect.stringMatching(/rejected/) });
     expect(watcherOffer(input({ lastRejectedAt: now - 15 * DAY }))).toMatchObject({ percent: 5 });
   });
 
-  it("never goes under K's floor", () => {
+  it("never goes under the floor", () => {
     expect(watcherOffer(input({ floor: 38 }))).toMatchObject({ percent: 5 });
     expect(watcherOffer(input({ floor: 38.9 }))).toHaveProperty("skip");
     expect(watcherOffer(input({ floor: 39.5 }))).toHaveProperty("skip");
@@ -163,7 +163,7 @@ describe("applying them", () => {
   });
 });
 
-describe("when eBay refuses an approved change (K, 2026-11-15: never silently)", () => {
+describe("when eBay refuses an approved change (never silently)", () => {
   let env: Env;
   let ebay: (method: string, path: string) => Response;
   beforeEach(async () => {

@@ -7,7 +7,7 @@ import { watched } from "../services";
 // Read-only REST calls to the Sell APIs (Fulfillment orders, Analytics traffic). GET only; nothing here
 // changes the account, and the read-only scopes cover both.
 
-/** `watch: false` keeps a refusal out of the service check: a permission K hasn't given yet isn't eBay being down. */
+/** `watch: false` keeps a refusal out of the service check: a permission not given yet isn't eBay being down. */
 export async function sellGet(env: Env, path: string, opts: { watch?: boolean } = {}): Promise<any> {
   assertRest("GET", `${ebayHosts(env).api}${path}`);
   const token = await userToken(env);
@@ -207,14 +207,14 @@ export interface Campaign {
   fundingModel: string | null;
 }
 
-/** K's running Promoted Listings campaigns. */
+/** The seller's running Promoted Listings campaigns. */
 export async function getCampaigns(env: Env): Promise<Campaign[]> {
   const data = await sellGet(env, `/sell/marketing/v1/ad_campaign?campaign_status=RUNNING&limit=100`);
   return (data.campaigns ?? []).map((c: any) => ({ campaignId: String(c.campaignId), campaignName: String(c.campaignName ?? ""), fundingModel: c.fundingStrategy?.fundingModel ? String(c.fundingStrategy.fundingModel) : null }));
 }
 
 /**
- * Listings eBay will let K send an offer to watchers for (Negotiation API findEligibleItems): they have
+ * Listings eBay will let the seller send an offer to watchers for (Negotiation API findEligibleItems): they have
  * interested buyers and no offer already out. Read only.
  */
 export async function getEligibleForOffers(env: Env): Promise<EligibleForOffers> {

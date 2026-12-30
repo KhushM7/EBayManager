@@ -90,8 +90,8 @@ export async function decisionLinks(env: Env, p: Proposal) {
 }
 
 /**
- * Records a proposal and pushes it to K's phone with Approve/Reject (or marked as a dry run). With
- * `links: false` the push only points to the app, for proposals K must finish first (an empty reply).
+ * Records a proposal and pushes it to the owner's phone with Approve/Reject (or marked as a dry run). With
+ * `links: false` the push only points to the app, for proposals that must be finished first (an empty reply).
  */
 export async function proposeAndNotify(
   env: Env,
@@ -112,15 +112,15 @@ export async function proposeAndNotify(
 
 const APP_ONLY_KINDS = ["message", "new_message", "best_offer_response"];
 
-/** Settings switch, on unless K turns it off: replies and offer answers need the app, not a notification tap. */
+/** Settings switch, on unless the owner turns it off: replies and offer answers need the app, not a notification tap. */
 export async function requireAppForReplies(env: Env): Promise<boolean> {
   return (await env.store.kv.get("require_app_for_replies")) !== "0";
 }
 
-/** Kinds whose pending drafts K may edit in the Inbox before approving. */
+/** Kinds whose pending drafts the owner may edit in the Inbox before approving. */
 export const EDITABLE_KINDS = ["message", "new_message", "best_offer_response"];
 
-/** K's edit to a pending draft: the reply text, or the offer action, counter price and message. */
+/** The owner's edit to a pending draft: the reply text, or the offer action, counter price and message. */
 export async function editProposal(env: Env, id: string, changes: Record<string, unknown>, actor: string | null = null): Promise<string> {
   const p = await getProposal(env, id);
   if (!p) return "Not found";
@@ -149,7 +149,7 @@ async function refreshAfterChange(env: Env, kind: string) {
   await snapshotListings(env).catch(swallow(env, "listings.refresh_failed"));
 }
 
-/** Applies proposals K approved while writes were paused. Run when K resumes writes. */
+/** Applies proposals approved while writes were paused. Run when writes resume. */
 export async function applyApproved(env: Env): Promise<{ id: string; result: string }[]> {
   const approved = (await env.store.proposals.listWhere([
     { f: "status", op: "=", v: "approved" },
@@ -193,9 +193,9 @@ const KIND_WORDS: Record<string, string> = {
 const failedCode = (kind: string) => `ebay_refused_${kind}`;
 
 /**
- * eBay refused or failed an approved change (K, 2026-11-15: never silently). An Inbox to-do says so in plain
+ * eBay refused or failed an approved change (never silently). An Inbox to-do says so in plain
  * words and carries the raw diagnostics from the audit log (each call sent for this label, what was sent, and
- * eBay's whole reply), so K can paste them to whoever fixes it; a notification points to it. One to-do per
+ * eBay's whole reply), so the owner can paste them to whoever fixes it; a notification points to it. One to-do per
  * listing and kind, refreshed by a later failure and resolved when the same kind of change next goes through.
  */
 export async function reportWriteFailure(env: Env, p: Pick<Proposal, "id" | "kind" | "item_id" | "payload">, message: string, now = Date.now()) {
@@ -234,7 +234,7 @@ export const RETRYABLE_KINDS = ["price"];
 export const isRetryableTodo = (code: string) => RETRYABLE_KINDS.some((k) => code === failedCode(k));
 
 /**
- * Try again, from an "eBay refused" to-do: a fresh label for the same change, which K approves as usual (a failed
+ * Try again, from an "eBay refused" to-do: a fresh label for the same change, approved as usual (a failed
  * label stays failed: it's the record of what eBay refused). For a price, a price eBay refused because of the
  * listing's Best Offer thresholds goes through now that they move with it (src/pricing/thresholds.ts). The floor is
  * checked again; the rest is checked when it's approved and applied, as for any price label.
@@ -274,7 +274,7 @@ export const DRY_RUN_AGREED = "Dry run: recorded as approved. Nothing was sent t
 /**
  * Whether a proposal holds its listing against a repeat suggestion (the nightly triage and price review). While
  * changes are off every proposal is a dry run and holds, so the same change isn't suggested night after night.
- * Once writes are on (K, 2026-11-07), dry runs left over from the read-only days no longer hold: they never
+ * Once writes are on, dry runs left over from the read-only days no longer hold: they never
  * reached eBay, so the listing gets fresh, real suggestions straight away. Real proposals (waiting, approved or
  * applied) still hold, so nothing repeats.
  */
@@ -302,13 +302,13 @@ export async function decide(env: Env, id: string, decision: "approve" | "reject
     if (!(await env.store.proposals.decide(id, "rejected", now, actor))) return "Already decided";
     return "Rejected";
   }
-  // A dry run can be judged but never applied: approving records K's agreement as 'agreed', a status the write
+  // A dry run can be judged but never applied: approving records the agreement as 'agreed', a status the write
   // gate never claims (it applies only 'approved' rows that aren't dry runs).
   if (p.dry_run) {
     if (!(await env.store.proposals.decide(id, "agreed", now, actor, DRY_RUN_AGREED))) return "Already decided";
     return DRY_RUN_AGREED;
   }
-  // A draft that can't become an eBay call yet (an empty reply, a kind not built) stays pending for K to finish.
+  // A draft that can't become an eBay call yet (an empty reply, a kind not built) stays pending for the owner to finish.
   try {
     callFor(p);
   } catch (e) {

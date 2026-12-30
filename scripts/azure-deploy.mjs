@@ -1,6 +1,6 @@
 // Builds and deploys the app to an environment's Function App (docs/architecture.md). Signs in with Entra ID (basic-auth publishing is off).
 //   node scripts/azure-deploy.mjs sandbox                                    (Claude may run this)
-//   $env:EBAY_CONFIRM_PRODUCTION='yes'; node scripts/azure-deploy.mjs production   (K only), then:
+//   $env:EBAY_CONFIRM_PRODUCTION='yes'; node scripts/azure-deploy.mjs production   (owner only), then:
 //   node scripts/check-production.mjs
 import { execSync } from "node:child_process";
 import { rmSync } from "node:fs";

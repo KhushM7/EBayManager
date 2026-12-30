@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { getActiveListings } from "./ebay/trading";
 
-/** Stores a snapshot of every active listing (read-only). Runs nightly, on demand, and after K's changes apply. */
+/** Stores a snapshot of every active listing (read-only). Runs nightly, on demand, and after approved changes apply. */
 export async function snapshotListings(env: Env) {
   const listings = await getActiveListings(env);
   const now = Date.now();

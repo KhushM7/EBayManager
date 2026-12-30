@@ -65,9 +65,9 @@ interface TokenResponse {
 }
 
 /**
- * A token request, recorded against a service: K's account sign-in (code exchange, refresh) or eBay itself
+ * A token request, recorded against a service: the owner's account sign-in (code exchange, refresh) or eBay itself
  * (application tokens). eBay answers a revoked refresh token, as after a username or password change, with
- * 400 invalid_grant: a sign-in K has to redo, not a passing fault.
+ * 400 invalid_grant: a sign-in the owner has to redo, not a passing fault.
  */
 async function tokenRequest(env: Env, service: Service, apiHost: string, auth: string, body: Record<string, string>): Promise<TokenResponse> {
   assertRest("POST", `${apiHost}/identity/v1/oauth2/token`);
@@ -114,7 +114,7 @@ export async function userToken(env: Env): Promise<string> {
   if (!row) throw new Error("eBay is not connected yet. Open /oauth/start to sign in.");
   if (row.access_expires_at - Date.now() > 5 * 60_000) return row.access_token;
 
-  // Refresh with the scopes K consented to; asking for more would fail.
+  // Refresh with the scopes consented to; asking for more would fail.
   const t = await tokenRequest(env, "ebay_account", ebayHosts(env).api, basic(env.EBAY_APP_ID, env.EBAY_CERT_ID), {
     grant_type: "refresh_token",
     refresh_token: row.refresh_token,

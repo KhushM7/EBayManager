@@ -2,7 +2,7 @@ import type { LogEvent } from "../log";
 import { eventOp, type EventName, type ReasonCode } from "./events";
 import { hashId, pad13, seqId, type Doc, type DocStore, type PatchOp } from "./doc";
 
-// Everything else the app keeps: settings and the eBay token, listings (snapshots, traffic, K's settings,
+// Everything else the app keeps: settings and the eBay token, listings (snapshots, traffic, per-item settings,
 // specs and a per-item "latest" summary), orders, buyer messages and offers, the pricing engine's records,
 // sold-data usage and cache, Claude usage, audit reports, nightly health flags, locks and background jobs.
 
@@ -145,9 +145,9 @@ export interface ItemSettings {
   floor_price: number | null;
   collection_only: number;
   notes: string | null;
-  /** K's own price for a listing with no market to price from; the engine never changes it. */
+  /** The seller's own price for a listing with no market to price from; the engine never changes it. */
   own_price: number | null;
-  /** When K set it (for the 30-day reminder), and when the engine last looked for a market for the item. */
+  /** When it was set (for the 30-day reminder), and when the engine last looked for a market for the item. */
   own_price_set_at?: number | null;
   own_checked_at?: number | null;
 }
@@ -257,7 +257,7 @@ export function listingsRepo(docs: DocStore) {
       const rows = await docs.query<any>(L, { where: [{ f: "type", op: "=", v: "item_settings" }] });
       return new Map(rows.map((d) => [d.item_id, { collection_only: 0, notes: null, floor_price: null, own_price: null, ...strip(d) } as ItemSettings]));
     },
-    /** K's floor and facts from the app: both replaced, collection-only kept. */
+    /** The floor and facts from the app: both replaced, collection-only kept. */
     async setFloorAndNotes(itemId: string, floor: number | null, notes: string | null) {
       await mutate(docs, L, "settings", itemId, (cur) => ({
         ...(cur ?? { id: "settings", pk: itemId, type: "item_settings", item_id: itemId, collection_only: 0 }),
@@ -265,7 +265,7 @@ export function listingsRepo(docs: DocStore) {
         notes,
       }));
     },
-    /** K's own price, for a listing with no market to price from (null clears it). Other settings kept. */
+    /** The seller's own price, for a listing with no market to price from (null clears it). Other settings kept. */
     async setOwnPrice(itemId: string, price: number | null, now = Date.now()) {
       await mutate(docs, L, "settings", itemId, (cur) => ({
         ...(cur ?? { id: "settings", pk: itemId, type: "item_settings", item_id: itemId, collection_only: 0, floor_price: null, notes: null }),
@@ -385,7 +385,7 @@ export function ordersRepo(docs: DocStore) {
       }
       return added;
     },
-    /** True once per order: the caller may tell K about this sale. */
+    /** True once per order: the caller may tell the owner about this sale. */
     async announce(orderId: string, at: number): Promise<boolean> {
       let first = false;
       await mutate(docs, O, orderId, orderId, (cur) => {
@@ -513,7 +513,7 @@ export function pricingRepo(docs: DocStore) {
   const P = "pricing" as const;
   const paramsId = docIds.params;
   return {
-    /** Records a decision; for one of K's items, also updates that item's latest decision, in one batch. */
+    /** Records a decision; for one of the seller's items, also updates that item's latest decision, in one batch. */
     async recordDecision(r: DecisionRow) {
       const doc = { id: seqId(r.at), pk: r.item_id ?? "none", type: "decision", ...r };
       if (!r.item_id) {
@@ -557,7 +557,7 @@ export function pricingRepo(docs: DocStore) {
           ],
         })
       ).map((d) => strip(d) as DecisionRow),
-    /** Every decision for K's own items since a time, without the stored result (for the read-only exports). */
+    /** Every decision for the seller's own items since a time, without the stored result (for the read-only exports). */
     decisionSummaries: async (since: number): Promise<Omit<DecisionRow, "result">[]> =>
       docs.query<Omit<DecisionRow, "result">>(P, {
         where: [

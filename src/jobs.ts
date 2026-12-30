@@ -3,7 +3,7 @@ import { MODELS, runAgent, type AgentResult } from "./claude";
 import { getRules, withListingRules } from "./guidance";
 
 // Claude jobs. Each prompt is a fixed string (no dates or ids), so it caches; the per-run detail goes in
-// the user message. Claude can only read and propose: K approves every change.
+// the user message. Claude can only read and propose: every change needs approval.
 
 export const AUDIT_SYSTEM = `You review one of K's eBay UK listings and propose improvements. You cannot change eBay. Each propose_* tool records a proposal that K approves or rejects on their phone, so propose only what you would defend to K in one sentence.
 
@@ -26,9 +26,9 @@ How to work:
 
 export const AUDIT_TOOLS = ["get_listing", "price_check", "search_active_comps", "list_proposals", "propose_listing_revision", "propose_price_change"];
 
-/** Sonnet reviews one listing and files proposals for K. */
+/** Sonnet reviews one listing and files proposals for approval. */
 export async function auditListing(env: Env, itemId: string): Promise<AgentResult> {
-  // K's standing rules for listings apply to rewrites of existing listings too, so old and new read alike.
+  // The owner's standing rules for listings apply to rewrites of existing listings too, so old and new read alike.
   const rules = await getRules(env).catch(() => []);
   return runAgent(env, {
     job: `audit:${itemId}`,

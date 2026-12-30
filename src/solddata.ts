@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { watched } from "./services";
 
 // Third-party sold-price data (docs/sold-price-data.md): Trawl (trawl.dev) and CompsAPI (compsapi.com), for
-// ebay.co.uk. Neither is an official eBay API, so: only search words are sent (never K's item IDs or account),
+// ebay.co.uk. Neither is an official eBay API, so: only search words are sent (never the seller's item IDs or account),
 // each provider has a hard monthly cap enforced here before any call, results are cached for 30 days, and the
 // hosts below are the only ones this module may call.
 
@@ -41,7 +41,7 @@ export interface SoldQuery {
 /** Which of a provider's keys: the first, or the second that takes over once the first runs out. */
 export type Slot = 1 | 2;
 
-/** A provider's keys in the order they're used (K's second free-plan key takes over when the first runs out). */
+/** A provider's keys in the order they're used (the second free-plan key takes over when the first runs out). */
 export function providerKeys(env: Env, p: Provider): { slot: Slot; key: string }[] {
   const keys = p === "trawl" ? [env.TRAWL_API_KEY, env.TRAWL_API_KEY_2] : [env.COMPSAPI_KEY, env.COMPSAPI_KEY_2];
   return keys.map((key, i) => ({ slot: (i + 1) as Slot, key: String(key ?? "").trim() })).filter((k) => k.key);
@@ -178,7 +178,7 @@ async function callTrawl(env: Env, q: SoldQuery, k: { slot: Slot; key: string })
 
 /**
  * Trawl's EBAY_GB sale_price includes eBay's Buyer Protection fee for private sellers (75p + 4% of the first
- * £300 + 2% from £300 to £4,000), which K's own sale prices don't. This takes it back out, so both are
+ * £300 + 2% from £300 to £4,000), which the seller's own sale prices don't. This takes it back out, so both are
  * measured the same way. (Business sellers' prices have no fee; their few sales come out slightly low.)
  */
 export function withoutBuyerFee(paid: number): number {
@@ -278,8 +278,8 @@ export async function searchSold(env: Env, p: Provider, q: SoldQuery): Promise<{
 const JUNK = /\b(lot|job ?lot|bundle|joblot|spares|for parts|faulty|broken|box only|empty box|manual only|case only|read description)\b/gi;
 
 /**
- * A junk title, unless the junk words are part of what K is selling: "Lot of 2 Pairs" is junk for a single
- * pair, but the right comparison for K's own "3D Glasses Lot of 2".
+ * A junk title, unless the junk words are part of what the seller is selling: "Lot of 2 Pairs" is junk for a single
+ * pair, but the right comparison for the seller's own "3D Glasses Lot of 2".
  */
 export function isJunk(title: string, ownTitle?: string): boolean {
   const own = (ownTitle ?? "").toLowerCase();

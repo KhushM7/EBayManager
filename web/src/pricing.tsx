@@ -143,7 +143,7 @@ export function PriceReport({ r }: { r: PriceResult }) {
   );
 }
 
-/** What K can do with a price check: file the engine's price as a label, or set an own price when nothing has sold. */
+/** What the owner can do with a price check: file the engine's price as a label, or set an own price when nothing has sold. */
 function PriceActions({ itemId, current, d, onSignedOut, onChanged }: { itemId: string; current: number; d: Decision; onSignedOut: () => void; onChanged: () => void }) {
   const [own, setOwn] = useState("");
   const [busy, setBusy] = useState(false);

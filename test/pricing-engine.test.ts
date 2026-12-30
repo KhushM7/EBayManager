@@ -50,7 +50,7 @@ describe("search fixes", () => {
     expect(wordsFromTitle("Samsung Galaxy Buds 2 Pro Graphite")).toBe("Samsung Galaxy Buds 2 Pro Graphite");
   });
 
-  it("doesn't call a sale junk for words that are in K's own title", () => {
+  it("doesn't call a sale junk for words that are in the seller's own title", () => {
     expect(isJunk("3D Glasses Lot of 2 Pairs", "LG 3D Glasses Lot of 2")).toBe(false);
     expect(isJunk("3D Glasses Lot of 2 Pairs", "LG 3D Glasses")).toBe(true);
     expect(isJunk("Glasses lot spares or repair", "Glasses Lot of 2")).toBe(true);
@@ -176,7 +176,7 @@ describe("identify and match", () => {
     expect((await identify(env, { title: "Dyson spares" }, answer("parts", null))).fault).toBe("unknown");
   });
 
-  it("gives Claude K's facts, such as an answer to the engine's question, as a true source", async () => {
+  it("gives Claude the seller's facts, such as an answer to the engine's question, as a true source", async () => {
     const { api, calls } = fakeClaude(() => ({ product: "x", group: "g", condition: "unknown", keyFacts: [], components: [{ name: "x", query: "x y", valued: true }], priceable: true, question: null }));
     await identify(env, { title: "Ceiling lights", factsFromK: "Brand: Astro, model Ascoli 1286" }, api);
     expect(calls[0].prompt).toContain("Facts from the seller (K), true:\nBrand: Astro, model Ascoli 1286");
@@ -189,14 +189,14 @@ describe("identify and match", () => {
 describe("thin markets", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("prices from same-condition sales, setting close ones aside when there are any (K, 2026-11-06)", async () => {
+  it("prices from same-condition sales, setting close ones aside when there are any", async () => {
     const now = Date.now();
     const item = (title: string, p: number, daysAgo: number, id: string) => ({ title, price: p, native_price: p, native_currency: "GBP", last_sold: new Date(now - daysAgo * DAY).toISOString(), url: `https://www.ebay.co.uk/itm/${id}` });
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
         String(url).includes("compsapi")
-          ? // 2 exact at £25; 4 close (the 50L at £30, K's 45L worth 0.8 of it: £24).
+          ? // 2 exact at £25; 4 close (the 50L at £30, the seller's 45L worth 0.8 of it: £24).
             Response.json({ items: [item("Sensor bin 45L", 25, 5, "100000000001"), item("Sensor bin 45L", 25, 6, "100000000002"), ...[1, 2, 3, 4].map((k) => item("Sensor bin 50L", 30, 10 + k, `20000000000${k}`))] })
           : new Response("no", { status: 500 }),
       ),
@@ -243,7 +243,7 @@ describe("thin markets", () => {
     );
     const r = await priceItem({ store: memoryStore(), EBAY_ENV: "sandbox", COMPSAPI_KEY: "ck", ANTHROPIC_API_KEY: "k" } as Env, { title: "Sensor bin 45L", postage: 0 }, api);
     expect(r.decision.strategy).not.toBe("ask");
-    expect(r.components[0].market.mNow).toBe(24); // £30 adjusted to K's smaller bin
+    expect(r.components[0].market.mNow).toBe(24); // £30 adjusted to the seller's smaller bin
   });
 });
 
@@ -339,7 +339,7 @@ describe("pricing an item end to end", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function market(now: number) {
-    // CompsAPI and Trawl each report 20 sales of £40 + £4 postage over 100 days, plus an accessory and K's own.
+    // CompsAPI and Trawl each report 20 sales of £40 + £4 postage over 100 days, plus an accessory and the seller's own.
     const sales = Array.from({ length: 20 }, (_, i) => ({ i, at: new Date(now - (i * 5 + 1) * DAY).toISOString() }));
     vi.stubGlobal(
       "fetch",
@@ -387,7 +387,7 @@ describe("pricing an item end to end", () => {
     expect(second.components[0].matched.active).toBe(6);
   });
 
-  it("pools, matches with Claude, prices on totals, leaves K's own sale out, and records a snapshot", async () => {
+  it("pools, matches with Claude, prices on totals, leaves the seller's own sale out, and records a snapshot", async () => {
     const now = Date.now();
     market(now);
     const e = env();
@@ -399,7 +399,7 @@ describe("pricing an item end to end", () => {
     );
     const r = await priceItem(e, { itemId: "555555555555", title: "Sony WH-1000XM4 headphones", postage: 4, excludeItemIds: ["555555555555"] }, api);
     const c = r.components[0];
-    expect(c.found.sold).toBe(21); // 20 pooled + the case; K's own sale is gone
+    expect(c.found.sold).toBe(21); // 20 pooled + the case; the seller's own sale is gone
     expect(c.matched).toEqual({ sold: 20, active: 6, closeSold: 0, closeActive: 0, by: "claude" });
     expect(c.market.mNow).toBe(44); // £40 + £4 postage
     expect(c.typicalPostage).toBe(4);

@@ -6,7 +6,7 @@ import { useSeen } from "./history";
 import { EASE_OUT, Icons, item, list } from "./ui";
 
 // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. Each leads with what to do.
-// Answers are saved as K's facts; "Let Claude draft" runs the listing review, whose changes come back as
+// Answers are saved as the owner's facts; "Let Claude draft" runs the listing review, whose changes come back as
 // ordinary labels below. Nothing here changes eBay.
 
 export interface Todo {

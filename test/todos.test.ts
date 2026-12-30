@@ -82,7 +82,7 @@ describe("audit findings as to-dos", () => {
   };
   const ask = { decision: { strategy: "ask", price: null, total: null, options: [], why: "", confidence: 0, question: "Which model?" } } as any;
 
-  it("files one Claude review per listing, each finding only K can fix, and nothing a label already covers", () => {
+  it("files one Claude review per listing, each finding only the owner can fix, and nothing a label already covers", () => {
     const l = auditListing(weak, { pricing: ask, now: NOW });
     const todos = auditTodos({ listings: [l], findings: l.findings });
     const byCode = Object.fromEntries(todos.map((x) => [x.code, x]));
@@ -172,7 +172,7 @@ describe("to-do API", () => {
     expect(((await (await call("/todos?status=dismissed")).json()) as any[])[0]).toMatchObject({ code: "photos", decided_by: "Sandbox test key" });
   });
 
-  it("saves an answer as K's facts, keeping the floor and earlier facts", async () => {
+  it("saves an answer as the owner's facts, keeping the floor and earlier facts", async () => {
     await env.store.listings.setFloorAndNotes("1", 55, "Width 110 cm");
     await env.store.todos.sync("audit", { codes: ["measurements"] }, [t("measurements", "1", "m", { kind: "answer", question: "Size?" })], NOW);
     const [todo] = await env.store.todos.list("open");
@@ -190,7 +190,7 @@ describe("to-do API", () => {
     await env.store.reports.add(NOW, "sandbox", JSON.stringify({ listings: [{ itemId: "1", title: "Lamp", findings: findings.slice(0, 4) }], findings, steps: {} }));
 
     const list = (await (await call("/todos")).json()) as any[];
-    // Old reports asked K for measurements; now they're part of Claude's review.
+    // Old reports asked for measurements; now they're part of Claude's review.
     expect(list.map((x) => `${x.kind} ${x.code}`)).toEqual(["claude claude_review", "you photos"]);
     expect(list[0].detail).toMatch(/^Measurements missing: .*\nShort title: /);
     // Once only: dismissing everything doesn't bring them back.

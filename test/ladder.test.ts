@@ -6,7 +6,7 @@ import { promotionAdvice, promotionReview, proposePromotions, reviewRunningPromo
 import { seedProposal } from "./fixtures";
 import type { MarketState } from "../src/pricing/model";
 
-// The sales ladder and the 14-day promotion review (K, 2026-11-15): one push per listing at a time, the one its
+// The sales ladder and the 14-day promotion review: one push per listing at a time, the one its
 // own figures call for; an ad that hasn't got the listing seen after two weeks is ended.
 
 const DAY = 86_400_000;
@@ -28,12 +28,12 @@ describe("the sales ladder", () => {
     expect(ladderStep(input({ watchers: 3, last: { offer_to_watchers: now - 20 * DAY } })).rung).toBe("offer");
   });
 
-  it("eBay says it can take an offer: the offer, first, watched or not (K, 2026-11-30)", () => {
+  it("eBay says it can take an offer: the offer, first, watched or not", () => {
     const can = { offer: true };
     expect(ladderStep(input({ can }))).toMatchObject({ rung: "offer", why: expect.stringMatching(/nobody watching now, but eBay counts someone as interested/) });
     expect(ladderStep(input({ can, listedDays: 2 })).rung).toBe("offer");
     expect(ladderStep(input({ can, watchers: 2, last: { offer_to_watchers: now - 4 * DAY, price: now - 2 * DAY } })).rung).toBe("offer");
-    // K rejected one lately: the usual steps instead.
+    // One was rejected lately: the usual steps instead.
     expect(ladderStep(input({ can, offerRejectedAt: now - 3 * DAY })).rung).toBe("price");
   });
 

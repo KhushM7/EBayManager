@@ -28,7 +28,7 @@ export interface PhotoGrade {
 }
 
 export const SIZE = 320;
-/** Focus limits (variance of the Laplacian on the 320 px copy). Starting values, to tune on K's real photos. */
+/** Focus limits (variance of the Laplacian on the 320 px copy). Starting values, to tune on real photos. */
 export const BLUR_BAD = 40;
 export const BLUR_SOFT = 90;
 

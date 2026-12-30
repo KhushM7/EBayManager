@@ -228,7 +228,7 @@ describe("the hidden site", () => {
     expect((await fetchWorker("/manifest.webmanifest", { headers: { Cookie: owner.cookie } })).status).toBe(200);
   });
 
-  it("answers /health to a signed-in person or K's key only", async () => {
+  it("answers /health to a signed-in person or the owner's key only", async () => {
     expect((await fetchWorker("/health", { headers: { "X-Health-Key": "wrong" } })).status).toBe(404);
     const res = await fetchWorker("/health", { headers: { "X-Health-Key": "boot-key-123" } });
     expect(await res.json()).toMatchObject({ ebayEnv: "sandbox", writeMode: "approval" });
@@ -244,18 +244,18 @@ describe("people and roles", () => {
     expect((await api("/settings/writes", { paused: true }, manager.cookie)).status).toBe(200);
     expect((await api("/settings/writes", { paused: false }, manager.cookie)).status).toBe(403);
     expect((await api("/settings/writes", { paused: false }, owner.cookie)).status).toBe(200);
-    // An Inbox answer is saved as K's facts about K's item: only K gives one.
+    // An Inbox answer is saved as the owner's facts about their item: only the owner gives one.
     await env.store.todos.sync("audit", { codes: ["measurements"] }, [{ code: "measurements", kind: "answer", itemId: "1", itemTitle: null, title: "t", detail: "", fingerprint: "m" }], Date.now());
     const [todo] = await env.store.todos.list("open");
     expect((await api(`/todos/${todo.id}/answer`, { text: "Width 1 m" }, manager.cookie)).status).toBe(403);
     expect((await api(`/todos/${todo.id}/answer`, { text: "Width 1 m" }, owner.cookie)).status).toBe(200);
-    // K's standing rules for how Claude writes listings: K's alone, to read or change.
+    // The standing rules for how Claude writes listings: the owner's alone, to read or change.
     expect((await api("/listing-rules", undefined, manager.cookie)).status).toBe(403);
     expect((await api("/listing-rules", { text: "Always say it's a bargain." }, manager.cookie)).status).toBe(403);
     expect((await api("/listing-rules/draft", { feedback: "Use short paragraphs." }, manager.cookie)).status).toBe(403);
     expect((await api("/listing-rules", { text: "Use short paragraphs." }, owner.cookie)).json.rules).toHaveLength(1);
     expect((await api("/listing-rules", undefined, owner.cookie)).json.rules[0]).toMatchObject({ text: "Use short paragraphs.", by: "K" });
-    // Proposing a price or setting an own price from a price check: K only.
+    // Proposing a price or setting an own price from a price check: owner only.
     expect((await api("/pricing/propose", { itemId: "123456", price: 10 }, manager.cookie)).status).toBe(403);
     expect((await api("/pricing/own", { itemId: "123456", price: 10 }, manager.cookie)).status).toBe(403);
     expect((await api("/pricing/own", { itemId: "123456", price: "no idea" }, owner.cookie)).status).toBe(400);

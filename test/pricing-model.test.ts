@@ -107,14 +107,14 @@ describe("decide", () => {
     expect(decide({ market: m, costs }).strategy).toBe("clear");
   });
 
-  it("asks K when there's nothing to go on", () => {
+  it("asks the owner when there's nothing to go on", () => {
     const d = decide({ market: marketState([], [], { now: NOW }), costs });
     expect(d.strategy).toBe("ask");
     expect(d.price).toBeNull();
     expect(d.question).toBeTruthy();
   });
 
-  it("never goes below K's floor and moves at most 10% a step", () => {
+  it("never goes below the floor and moves at most 10% a step", () => {
     const m = marketState(history(400, 3, () => 40), active(10, 38), { now: NOW });
     expect(decide({ market: m, costs, floor: 39 }).price!).toBeGreaterThanOrEqual(39);
     const capped = decide({ market: m, costs, current: 60 });
@@ -185,10 +185,10 @@ describe("helpers", () => {
 });
 
 describe("learning that can't tell (2026-11-15)", () => {
-  // Production had tau 0.351 and alpha 3.165 for "all": a few of K's listings, each counted on every price check
+  // Production had tau 0.351 and alpha 3.165 for "all": a few of the seller's listings, each counted on every price check
   // and five times over, most of them sold fast or not at all, which drove both to the edge of the search.
   it("keeps the prior for a parameter whose fit runs to the edge, and stays inside the bounds", () => {
-    // Everything sold in a day at every price: "price doesn't matter and K sells far faster than anyone".
+    // Everything sold in a day at every price: "price doesn't matter and the seller sells far faster than anyone".
     const outcomes: Outcome[] = Array.from({ length: 138 }, (_, i) => ({ rel: 0.8 + (i % 10) * 0.05, days: 1, sold: true, share: 0.004 }));
     const fit = fitParams(outcomes);
     expect(fit.tau).toBe(0.08);

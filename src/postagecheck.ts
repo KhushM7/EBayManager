@@ -7,9 +7,9 @@ import { postageOf } from "./pricing/engine";
 import type { DraftRow, MeasuredParcel, PostageCheckRow, TodoInput } from "./store";
 import { list, num } from "./util";
 
-// The postage-size check (docs/listing-assistant.md, "Postage size check"). K, 2026-12-30: the manager sometimes
+// The postage-size check (docs/listing-assistant.md, "Postage size check"). A manager sometimes
 // forgot to change a new listing's postage size, and the Clipology sale went out as a letter when it was a small
-// parcel, so the difference came out of K's pocket. This check compares each live listing's postage size on eBay
+// parcel, so the difference came out of the owner's pocket. This check compares each live listing's postage size on eBay
 // with the size of the packed item, often, and keeps a to-do in the Inbox until eBay shows a size that fits, or a
 // person confirms the packed size. It never changes eBay.
 //
@@ -241,7 +241,7 @@ export interface PostageFacts {
 export const NEW_DAYS = 14;
 
 /**
- * Pure. too_small: the listing's size is smaller than the item needs (costs K money; sticky to-do). unverified:
+ * Pure. too_small: the listing's size is smaller than the item needs (costs the seller money; sticky to-do). unverified:
  * a new listing where either size is unknown (sticky to-do). switch: a new Add Listing listing still waiting to be
  * switched to Simple Delivery (the same sticky to-do it was filed with). too_big: two or more sizes bigger than a
  * known packed size (a note; buyers pay more than they need). skip: not checked (collection, courier, older

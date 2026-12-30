@@ -3,7 +3,7 @@ import { tools } from "../tools";
 import { priceListing } from "./engine";
 import { holdsListing } from "../proposals";
 
-// Nightly price review (docs/pricing-engine.md): the engine re-prices a few of K's listings each night, oldest
+// Nightly price review (docs/pricing-engine.md): the engine re-prices a few of the seller's listings each night, oldest
 // check first, and files a price proposal where the market supports a change. No Claude agent decides the
 // number: it is the engine's, through the same propose_price_change tool (floor, step and engine checks).
 
@@ -70,7 +70,7 @@ export async function reviewPrices(
       const r = await priceListing(env, l.item_id);
       const d = r.decision;
       opts.out?.priced.push(l.item_id);
-      if (d.strategy === "own") continue; // K's own price: reported, never re-proposed
+      if (d.strategy === "own") continue; // The seller's own price: reported, never re-proposed
       if (d.strategy === "ask" || d.price == null) {
         asked++;
         opts.out?.asked.push({ itemId: l.item_id, title: l.title, question: d.question ?? "Which brand and model is it?", reason: d.reason });

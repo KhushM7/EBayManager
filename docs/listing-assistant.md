@@ -73,7 +73,7 @@ Before the camera opens, the app shows a short checklist, then checks each photo
 - **Scale:** something everyone knows the size of, when size matters.
 - **Focus:** blurry photos are flagged for a retake.
 
-## Replies in K's voice
+## Replies in the owner's voice
 
 Reply drafts follow a **style guide** learned once from the owner's past answers to buyers (`src/style.ts`): tone,
 length, greeting, sign-off, habits, example phrasings (with item details replaced by placeholders) and things the

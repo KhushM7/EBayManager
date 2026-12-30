@@ -1,4 +1,4 @@
-// Saves background job results before they expire (30 days) to exports/, which git ignores: they describe K's real
+// Saves background job results before they expire (30 days) to exports/, which git ignores: they describe the owner's real
 // listings, so never commit them. Reads only.
 //   node scripts/export-jobs.mjs sandbox|production
 import { mkdirSync, writeFileSync } from "node:fs";

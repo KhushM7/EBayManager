@@ -69,7 +69,7 @@ async function latestEdit(env: Env, itemId: string): Promise<DraftRow | null> {
   return rows.sort((a, b) => b.updated_at - a.updated_at)[0] ?? null;
 }
 
-/** Reads the listing's photos from eBay into a new photo-edit draft. Throws with words K can act on. */
+/** Reads the listing's photos from eBay into a new photo-edit draft. Throws with words the user can act on. */
 async function importListing(env: Env, itemId: string, by: string, now: number): Promise<DraftRow> {
   if (!env.photos) throw new Error("Photo storage isn't set up here.");
   const item = await getItem(env, itemId).catch(async (err) => {

@@ -5,13 +5,13 @@ import { startJob } from "./background";
 import { chooseCategory, choosePrice, editListing, missingSteps, quotePostage, reopenDraft, saveFacts, savePostage, submitDraft } from "./newlisting";
 
 // New-listing drafts and their photos (docs/add-listing.md). Any of the three people can draft and approve
-// (K's decision, 2026-11-05). Nothing here writes to eBay: submitting runs eBay's check and files a
+// (the owner's decision). Nothing here writes to eBay: submitting runs eBay's check and files a
 // create_listing label, which reaches eBay only through the write gate after approval. Photos are stored
 // privately and served only to a signed-in person; the nightly cleanup deletes an abandoned draft's photos
 // after 30 days, and a published listing's 30 days after it went live (eBay keeps its own copies).
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-/** Open drafts at once: a guard against runaway uploads, far above what K needs. */
+/** Open drafts at once: a guard against runaway uploads, far above what's needed. */
 export const MAX_OPEN_DRAFTS = 50;
 export const DRAFT_ABANDON_DAYS = 30;
 export const PUBLISHED_PHOTO_DAYS = 30;

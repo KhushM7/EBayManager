@@ -204,7 +204,7 @@ export async function runNightly(env: Env): Promise<NightlyResult> {
     return out;
   });
 
-  // Promotion research on the listings the engine has a market picture for (docs/pricing-and-promotion.md).
+  // Promotion research on the listings the engine has a market picture for (docs/selling-system.md).
   await step(steps, "promotion", async () => reviewPromotions(env, ladder, promos ?? undefined));
   // Ads that have run 14 days: are more people seeing the listing? If not, an "end" label.
   await step(steps, "promotion_review", async () => reviewRunningPromotions(env, at));

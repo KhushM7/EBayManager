@@ -1,5 +1,5 @@
-// Remote go-live checks against a deployed environment (docs/go-live-tests.md, sections A, B and C, plus the
-// Azure settings from docs/architecture.md). Read-only: it signs nobody in and changes nothing.
+// Remote health and security checks against a deployed environment (the hidden site, headers, HTTPS, eBay's
+// deletion endpoint, the environment's settings, and the Azure settings from docs/architecture.md). Read-only: it signs nobody in and changes nothing.
 //   node scripts/check-production.mjs              (production; reads .prod.vars)
 //   node scripts/check-production.mjs sandbox      (sandbox; reads .dev.vars)
 import { createHash } from "node:crypto";

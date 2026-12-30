@@ -1,107 +1,114 @@
 # Approvals
 
-Every change to the eBay account needs K's approval. That includes titles, item specifics, ad rates, ending listings and business policies, as well as prices and messages. Claude and the nightly jobs can only create **proposals**. A proposal changes eBay only after K approves it, and only through the [write gate](safety-and-environments.md#the-write-gate).
-
-Decided 2026-11-02, replacing the earlier rule that covered only prices and messages. K may later opt some low-risk kinds into auto-apply. Locked kinds can never be auto-applied.
+Every change to the eBay account needs a person's approval: prices, titles, item specifics, ad rates, offers,
+messages and new listings alike. Claude and the scheduled jobs can only create **proposals** (shown in the app as
+suggestions). A proposal changes eBay only after someone approves it, and only through the
+[write gate](safety-and-environments.md#the-write-gate).
 
 ## What needs approval
 
-| Kind | What it changes | eBay call | Auto-apply later? |
+| Kind | What it changes | eBay call | Built |
 | --- | --- | --- | --- |
-| `price` | Price of a listing | Trading `ReviseFixedPriceItem` | **Locked** |
-| `message` | A message to a buyer | Trading `AddMemberMessageRTQ` | **Locked** |
-| `best_offer_response` | Accept, decline or counter a Best Offer | Trading `RespondToBestOffer` | **Locked** |
-| `offer_to_watchers` | Send a small reminder offer to watchers (5% off, eBay's minimum and K's maximum, `src/watchers.ts`) | Negotiation `sendOfferToInterestedBuyers` | **Locked** |
-| `create_listing` | Publish a new listing | Trading `AddFixedPriceItem` (Inventory `publishOffer` from Phase 8) | **Locked** |
-| `end_listing` | End a listing early | Trading `EndFixedPriceItem` | **Locked** |
-| `policy` | Return, shipping or payment business policy | Account API | **Locked** |
-| `revise` | Title, item specifics, description, photos, condition text | Trading `ReviseFixedPriceItem` | Eligible |
-| `promote` | Promoted Listings ad rate (2% to 4%) | Marketing `createCampaign`, `createAdByListingId`, `updateBid`, `deleteAd` | **Locked** |
-| `relist` | Relist an ended, unsold item with no changes | Trading `RelistFixedPriceItem` | Eligible |
+| `price` | A listing's price | Trading `ReviseFixedPriceItem` | Yes |
+| `revise` | Title, description, item specifics, Best Offer setting | Trading `ReviseFixedPriceItem` | Yes |
+| `create_listing` | Publishes a new listing with its photos | Media `createImageFromFile`, Trading `AddFixedPriceItem` | Yes |
+| `message` | A reply to a buyer's question | Trading `AddMemberMessageRTQ` | Yes |
+| `new_message` | A message a person wrote to a buyer | Message `sendMessage` | Yes |
+| `best_offer_response` | Accept, decline or counter a Best Offer | Trading `RespondToBestOffer` | Yes |
+| `offer_to_watchers` | 5% off for 2 days to interested buyers | Negotiation `sendOfferToInterestedBuyers` | Yes |
+| `promote` | Start, change (2% to 4%) or end a Promoted Listings ad | Marketing `createCampaign`, `createAdByListingId`, `updateBid`, `deleteAd` | Yes |
+| `end_listing` | End a listing early | Trading `EndFixedPriceItem` | No builder yet: can be approved but waits |
+| `relist` | Relist an ended, unsold item | Trading `RelistFixedPriceItem` | No builder yet |
+| `policy` | A return, postage or payment business policy | Account API | No builder yet |
 
-The locked list is a constant in `src/rules.ts` (`LOCKED_KINDS`). The dashboard reads it and cannot change it. Changing it needs a code change and a deploy.
+Every kind except `revise` and `relist` is in `LOCKED_KINDS` (`src/rules.ts`): it can never be applied without a
+person's tap, whatever any setting says. Changing that list needs a code change and a deploy. There is no
+auto-apply today; the list is the guard if one is ever added.
 
-## What does not need approval
+## What doesn't need approval
 
 These never change anything on eBay:
 
-- Reading listings, orders, messages, traffic and comps.
-- Nightly snapshots (`listing_snapshots`).
-- K's own settings stored in the app: floor price, own price, collection only, facts, auto-apply toggles.
-- Claude analysis, drafts and proposals. Creating a proposal changes nothing.
+- Reading listings, orders, messages, traffic and market data.
+- Nightly snapshots, price checks, Claude's analysis and drafts. Creating a proposal changes nothing.
+- The owner's settings kept in the app: floor price, own price, facts, collection only, listing rules, reply style.
 - Inbox to-dos (below).
 
-## To-dos (2026-11-05, K's choice)
+## To-dos
 
-The Inbox holds two things: **labels** (proposals, which change eBay only once approved) and **to-dos**, which never change eBay. A to-do is what only a person can do, filed by the first-day audit and the nightly run (`src/todos.ts`, stored in the `pricing` container under its own partition). Each leads with what to do and names the listing:
+The Inbox holds two things: **suggestions** (proposals, which change eBay once approved) and **to-dos**, which
+never change eBay. A to-do is something only a person can do, filed by the first-day audit and the nightly run
+(`src/todos.ts`). Each leads with what to do and names the listing:
 
 | Kind | Example | Action | Who |
 | --- | --- | --- | --- |
-| Answer | The pricing engine's question, missing measurements, a fault to describe | The answer is saved as K's facts for the listing (the engine and Claude's edits use them, cited "from K"); an engine question also starts a fresh price check | K only |
-| Claude can do this | "Let Claude improve this listing" (title, specifics, description) | Runs the Claude listing review, which files ordinary labels | Anyone |
-| For you to do | Add photos, turn on Best Offer | Done or Dismiss | Anyone |
+| Answer | The pricing engine's question, missing measurements, a fault to describe | The answer is saved as the owner's facts for the listing (cited "from you"); an engine question also starts a fresh price check | Owner |
+| Claude can do this | "Let Claude improve this listing" | Runs the Claude listing review, which files ordinary suggestions | Anyone |
+| For you to do | Add photos, turn on Best Offer, set Simple Delivery, set bundle discounts on eBay | Done or Dismiss | Anyone |
 
-A health flag alone is never a to-do (K, 2026-11-24): the sales ladder files the step that can be taken as a label, and nothing when there isn't one. With Claude off, to-dos only Claude could act on aren't filed, and "Let Claude draft it" refuses and stays open.
-
-A finding that already has a label gets no to-do. One to-do per check and listing (or policy): the audit and the nightly file the same one, not two. A rerun refreshes open to-dos and resolves those whose problem has gone; a dismissed or done to-do stays closed unless the problem changes (its fingerprint), and to-dos for ended listings close. The Inbox badge counts labels plus open to-dos.
+- A health flag alone is never a to-do: the sales ladder files the step that can be taken as a suggestion, and
+  nothing when there isn't one.
+- A finding that already has a suggestion gets no to-do. One to-do per check and listing: the audit and the nightly
+  file the same one, not two.
+- A rerun refreshes open to-dos and resolves those whose problem has gone. A dismissed or done to-do stays closed
+  unless the problem changes. To-dos for ended listings close.
+- With Claude switched off, to-dos only Claude could act on aren't filed.
 
 ## Proposal lifecycle
 
+```mermaid
+stateDiagram-v2
+    [*] --> pending: filed with a reason and flags
+    pending --> rejected
+    pending --> expired: after 7 days, superseded, or the listing sold or ended
+    pending --> approved
+    approved --> applying: the gate claims it
+    approved --> approved: held while changes are paused
+    applying --> applied
+    applying --> failed: eBay refused (shown in the Inbox)
+    pending --> agreed: approved while read-only (dry run, never applied)
 ```
-          ┌──────────► rejected
-pending ──┤
-          ├──────────► expired      (after 7 days, or when superseded)
-          └─► approved ─► applied
-                       └► failed     (eBay error; shown in Inbox with a retry proposal)
-```
 
-- One pending price, revision or ad-rate proposal per item: a newer one supersedes the older, which becomes `expired`. Replies and offer responses never supersede each other, since each answers a different buyer.
-- A draft that can't become an eBay call yet (an empty reply, a kind not built) stays `pending` when K taps Approve, with the reason, so K can finish it.
-- K can edit pending replies and offer answers in the Inbox before approving.
-- A draft reply closes by itself when its question is answered outside the app (someone replied in the eBay app): each poll closes any whose question eBay no longer lists as unanswered, and approving one checks eBay first, so a buyer never gets a second answer (2026-12-11). An offer answered on eBay closes the same way.
-- An approved proposal is applied immediately by the write gate. If the gate refuses it because writes are paused, it stays `approved` and is applied when K resumes writes. In production read-only it is marked dry run and never applied.
-- Each proposal stores the old value, the new value, the reason, and any guardrail flags (for example "more than 10% change" or "below floor").
+- **One at a time:** one pending price, revision or ad proposal per listing; a newer one replaces the older.
+  Replies and offer answers never replace each other, since each answers a different buyer.
+- **Unfinished drafts:** a draft that can't become an eBay call yet (an empty reply, a kind without a builder) stays
+  pending when someone taps Approve, with the reason.
+- **Editing:** pending replies and offer answers can be edited in the Inbox before approving.
+- **Answered elsewhere:** a draft reply closes by itself when its question is answered outside the app (in the
+  eBay app, say). Each poll closes any whose question eBay no longer lists as unanswered, and approving one checks
+  eBay first, so a buyer never gets a second answer. An offer answered on eBay closes the same way.
+- **Paused:** an approved proposal is applied at once by the write gate. While changes are paused it stays approved
+  and is applied when the owner resumes.
+- **Read-only:** while the live account is read-only, proposals are dry runs: approving one records it as agreed
+  and nothing is sent.
+- **Sold or ended listings:** the nightly closes their pending price, edit, ad, offer and end proposals and their
+  to-dos. Replies stay.
+- Each proposal stores the old value, the new value, the reason and any guardrail flags (for example "more than
+  10% change").
 
-## History (2026-11-24)
+## History
 
-The Inbox has two tabs. **To decide** holds pending labels and open to-dos, with labels that are approved but held, being sent, or refused by eBay pinned at the top as *Not finished* (a refusal leaves after 14 days, or once the same change is suggested again). **History** holds everything else: closed labels, to-dos and the old bundle advice, each with one plain outcome. The Applied, Rejected, Refused and Expired tabs are gone; their links open History with the matching filter.
+The Inbox has two tabs. **To decide** holds pending suggestions and open to-dos. **History** holds everything
+closed, each with one plain outcome, filters and search.
 
-- **Events** (`src/store/events.ts`): each change to a label, to-do or bundle advice also writes one `suggestion_event`, in the same partition and the same batch, never changed or deleted (an eBay account deletion removes that person's name from to-dos' words). They record filed, notified (a device took the push), seen (a card was on someone's screen), edited, approved, sending, applied, failed, rejected, expired, done, dismissed, resolved, reopened, and who and why.
-- **Why it closed** (`closed_reason`): ran out of time, replaced by a newer one (`superseded_by`), problem gone, listing sold, listing ended, answered on eBay outside the app, replaced by a later run, buyer's account deleted, or not recorded (older rows).
-- **To-dos that come back** start a new episode; the earlier one stays in History with its outcome and note.
-- **No buyer's words.** Labels' events carry ids and codes only. A to-do's words are kept only from runs that can't quote a buyer.
-- **Sold or ended listings:** the nightly closes their pending price, edit, ad, watcher-offer and end labels and their to-dos, saying which (`closeForEnded`). Replies stay.
-- **Older suggestions:** `node scripts/backfill-history.mjs sandbox|production` (dry run unless `--write`; production is K's) records what the stored rows prove. `node scripts/export-jobs.mjs` saves background job results before their 30 days are up, outside git.
+- **Events** (`src/store/events.ts`): every change to a suggestion or to-do writes one event in the same batch,
+  never changed or deleted: filed, notified, seen, edited, approved, sending, applied, failed, rejected, expired,
+  done, dismissed, resolved, reopened, with who and why.
+- **Why it closed** (`closed_reason`): ran out of time, replaced by a newer one, problem gone, listing sold or
+  ended, answered on eBay outside the app, replaced by a later run, or the buyer's account deleted.
+- **No buyer's words:** suggestion events carry ids and codes only.
+- Background job results are kept 30 days; `node scripts/export-jobs.mjs <env>` saves them to `exports/` (gitignored)
+  before they expire.
 
-## How K approves
+## How to approve
 
-| Channel | How | Auth |
+| Channel | How | Protected by |
 | --- | --- | --- |
-| Push notification (main) | **Approve** and **Reject** buttons on the Android notification. The PWA's service worker POSTs the signed decision without opening the app | HMAC-signed link with 7-day expiry |
-| Dashboard Inbox | Approve or reject one at a time, or tick several and approve as a batch. Shows a diff of old vs new | K's dashboard session plus a CSRF header |
-| ntfy (fallback) | Tapping opens the signed `/decide/:id` confirmation page, and the button there POSTs | HMAC-signed link with 7-day expiry |
+| Push notification | **Approve** and **Reject** buttons; the service worker posts the signed decision without opening the app | An HMAC-signed link with a 7-day expiry, plus, on the live account, the receiving device's session |
+| Inbox | One at a time (swipe or tap), or tick several and approve together. Shows old against new | The session cookie and the `X-EbayManager` header |
+| ntfy (optional fallback) | Opens the signed `/decide/:id` page, whose button posts the decision | The signed link |
 
-Rules that stay from Phase 0:
-
-- Deciding needs a POST. A GET only shows the confirmation page, so link previews and prefetchers cannot approve.
-- The signature covers the proposal id, the decision and, from Phase 1, the expiry time. The signing key is a Worker secret that Claude's tools never see.
-- No tool, MCP or otherwise, can apply a proposal. Only `/decide/:id` and the dashboard API can.
-
-Batch approval in the Inbox calls the same decide path once per proposal. Each is applied and logged on its own, so one failure doesn't block the rest.
-
-## Auto-apply (Phase 9, opt-in, owner only)
-
-At launch nothing is auto-applied: every change waits for a tap. Later, K can switch on these in Settings, each separately:
-
-| Switch | What applies without a tap |
-| --- | --- |
-| Title changes | New titles from reviews and the nightly check |
-| Description changes | New descriptions |
-| Item specifics | Added or corrected item specifics |
-
-Each auto-applied change:
-- still goes through the write gate and the eBay call allowlist;
-- is written to the Activity log, attributed to "auto-apply";
-- sends a **"Done"** notification saying exactly what changed (old and new), with a one-tap proposal to undo it.
-
-The pause switch stops auto-apply too. Prices, offers, counters, buyer replies, new listings, ending listings, promotion and policies are `LOCKED_KINDS`: always approval, refused by the gate even if a setting claims otherwise.
+- Deciding needs a POST. A GET only shows the confirmation page, so link previews can't approve anything.
+- The signature covers the proposal id, the decision and the expiry. Claude's tools never see the signing key.
+- No tool, MCP or otherwise, can apply a proposal: only `/decide/:id` and the app's API can.
+- Batch approval decides each proposal on its own, so one failure doesn't block the rest.

@@ -7,7 +7,7 @@ import { proposeAndNotify } from "./proposals";
 import { r2 } from "./util";
 import { PROMOTION_RATE } from "./rules";
 
-// Promotion research (docs/pricing-and-promotion.md, "Promoted Listings"). Promoted Listings is proposed only
+// Promotion research (docs/selling-system.md, "Promotion (Promoted Listings)"). Promoted Listings is proposed only
 // when the listing isn't being seen (few search impressions, or hardly any views and no watchers after two
 // weeks: K, 2026-11-15), and a low "general" (cost per sale) rate pays back under the pricing engine's own sale
 // model. A listing people do see and watch doesn't need an ad, however long it has sat: its lever is the price

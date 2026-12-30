@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tidy, type Rgba } from "../web/src/listing/tidy";
 
-// Background tidy-up (docs/add-listing.md, decision 4): ordinary edits only, never touching the item locally.
+// Background tidy-up (docs/add-listing.md, "Photo edits"): ordinary edits only, never touching the item locally.
 
 /** A w×h photo: a background colour with an item (a rectangle of another colour, with a "scratch") in the middle. */
 function photo(w: number, h: number, bg: [number, number, number], item: [number, number, number], itemFrac = 0.4): Rgba {

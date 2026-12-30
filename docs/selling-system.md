@@ -93,6 +93,10 @@ cost and impatience. Then:
 
 The owner's floor always wins: an accept below the floor becomes a counter at the floor.
 
+A listing can also have **standing orders** set on eBay: a Best Offer auto-accept price and an auto-decline price.
+When the price moves, those move with it, keeping the same share of the price, so they never block a price change
+or end up accepting less than the owner meant.
+
 ### Liquidity and the sales ladder: what to do with a slow position
 
 Views, search impressions and watchers are the item's order flow. When a listing isn't selling, the nightly run
@@ -153,14 +157,17 @@ stateDiagram-v2
 ```
 
 Guardrails on every move: at most one price change every 7 days, at most 10% per step (the full target is shown,
-and the next step continues towards it), never below the owner's floor.
+and the next step continues towards it), never below the owner's floor. If eBay refuses a price, nothing has
+changed, so the owner can **Try again** from the Inbox and the next night can suggest it again.
 
 ### Bundles: basket orders
 
 eBay's Bundle discounts give a buyer a percentage off for buying 2, 3 or 4+ of the shop's items, while every
 listing stays separate. The app picks **one group of related listings** at a time (games for one console, a
 microphone and its stand), works out safe percentages, and tells the owner exactly what to set on eBay, because eBay
-has no API for it. Every item at every tier must still leave the owner at or above the floor.
+has no API for it. Every item at every tier must still leave the owner at or above the floor, and a group worth
+under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, the app
+suggests swapping to the next best group or switching bundle discounts off.
 
 ### The whole loop
 
@@ -204,7 +211,8 @@ says so. File paths are relative to the repository root.
 | Rule | Value | Where |
 | --- | --- | --- |
 | Every change to eBay is a proposal a person approves | Always | `src/ebay/write.ts` (`ebayWrite`) |
-| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote` | `src/rules.ts` (`LOCKED_KINDS`) |
+| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote`, `photos` | `src/rules.ts` (`LOCKED_KINDS`) |
+| A person's own photo edit to a live listing | Filed and approved by the same tap; only the photos are sent | `src/listingphotos.ts` |
 | A pending proposal, and its signed approval links, expire after | 7 days | `src/rules.ts` (`PROPOSAL_TTL_DAYS`) |
 | One pending price, edit or ad proposal per listing; a newer one replaces the older | Always | `src/proposals.ts` |
 | Replies and offer answers on the live account are approved in the app, not from a notification button | On by default | `src/proposals.ts` (`APP_ONLY_KINDS`) |
@@ -286,12 +294,16 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Largest move in one step | 10%; the full target is shown in the reason | `src/rules.ts` (`MAX_PRICE_STEP`), `src/pricing/model.ts` |
 | Days between price changes | 7 | `src/rules.ts` (`MIN_DAYS_BETWEEN_PRICE_CHANGES`) |
 | The three options shown | Quicker (8% less, never below the floor), recommended, higher (8% more) | `src/pricing/model.ts` |
-| Listings re-priced per night | 5, least recently checked first, each due after 6 days | `src/pricing/review.ts` |
+| Listings re-priced per night | 5, least recently checked first | `src/pricing/review.ts` (`PRICED_PER_NIGHT`) |
+| When a listing is due | Its last check is older than 6 days less 6 hours of slack (so last week's check at the same time counts), or tonight's sales-ladder step for it is the price, whatever its last check's age | `src/pricing/review.ts` (`REPRICE_AFTER_MS`) |
 | Proposed only when | The move is 5%+ (`MIN_CHANGE`) and confidence 30%+ (`MIN_CONFIDENCE`) | `src/pricing/review.ts` |
 | Skipped | A price change waiting or approved, one agreed in the last 7 days, or one applied in the last 7 days | `src/pricing/review.ts` |
 | Proposed whatever the sales ladder says | A move of 10%+ (`MARKET_MOVED`) | `src/pricing/review.ts` |
 | Own price (nothing comparable) | Never moved by the engine; a market is looked for every 6 days; when one appears the own price is lifted and the owner is notified | `src/pricing/engine.ts` (`priceOwned`) |
 | Own-priced listing unsold for 30 days | The Inbox asks the owner to review the price | `src/todos.ts` |
+| Best Offer auto-accept and auto-decline prices | Moved with the price in the same eBay call: each keeps its share of the old price, rounded down to the penny, lifted to the floor if it would fall under it, and always auto-decline < auto-accept < new price | `src/pricing/thresholds.ts` (`planThresholds`), `src/ebay/write.ts` |
+| When the floor leaves no room for them | The price isn't proposed or approved (eBay would refuse it) | `src/pricing/thresholds.ts` |
+| A price eBay refused | **Try again** on its Inbox to-do files the same price as a new proposal, with the floor checked again | `src/proposals.ts` (`retryFailed`) |
 
 ### Best Offers
 
@@ -341,6 +353,7 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Suggestions per listing | One sales suggestion (edit, price, offer, ad) a week | `src/ladder.ts` (`LADDER_GAP_DAYS`) |
 | Too soon | Listed under 7 days (except an eligible offer) | `src/ladder.ts` |
 | A listing edit has had its chance | 30 days (`EDIT_SETTLE_DAYS`) | `src/ladder.ts` |
+| Not counted as a step taken | Dry runs from read-only days, proposals that expired unanswered, and proposals eBay refused (so a refused price can be suggested again the next night) | `src/ladder.ts` |
 | Health flag: stale | 30+ days, no watchers | `src/health.ts` |
 | Health flag: watched, not selling | 14+ days, 3+ watchers | `src/health.ts` |
 | Health flag: low views | Under 5 views in 7 days, listed 7+ days | `src/health.ts` |
@@ -359,10 +372,13 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Left out | Spares or repair, sold out, and collection-only mixed with posted items | `src/bundles.ts` (`unfit`) |
 | Percentages | Multiples of 5: 5, 10, 15 for 2, 3, 4+ items; 10, 15, 20 when the group is slow (median 45+ days listed, fewer than 3 watchers each) or cheap (median under £10); never more than 25% | `src/bundles.ts` (`tiersFor`) |
 | Safe for every item | At or above the floor after eBay's buyer fee, and no more than 15% under the engine's quicker price (or 20% under today's price when the engine isn't sure) | `src/bundles.ts` (`maxPercent`), `src/buyerfee.ts` |
-| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders; after 28 days with no such orders the active group counts 30% less and any better group wins. At once when fewer than two listings are left | `src/bundles.ts` |
+| Swap to another group | After 14 days, only for a clearly better group: 25% better, or 50% if the active one brought multi-item orders; after 28 days with no such orders the active group counts 30% less and any better group wins | `src/bundles.ts` |
 | A dismissed group | Stays dismissed for a year | `src/bundles.ts` |
 | "Not now" | Waits two weeks | `src/bundles.ts` |
 | Worth splitting a bundle | Its parts come to at least 15% + £5 more apart (less £1 a listing) | `src/bundles.ts` |
+| Smallest group worth a discount | £20 of listings in all; a smaller group is shown but never suggested | `src/bundles.ts` (`MIN_GROUP_VALUE`) |
+| When the running group can't carry on | Fewer than two listings left, no room for a discount, or under £20 left: a swap to the best other group at once, or a suggestion to turn bundle discounts off; the owner confirms either | `src/bundles.ts` |
+| Tiers shown as running | Only rows a buyer can still reach (a "Buy 3" row needs three items left); others are listed apart | `src/bundles.ts` (`reachable`) |
 
 ### Listings and shop defaults
 
@@ -376,7 +392,23 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Simple Delivery parcel size | The smallest size every side fits, with the weight kept 5% under the band | `src/postage.ts` |
 | Listing facts | Never assumed: every fact has a source (the photo, the owner, or a cited manufacturer page) | `src/drafts.ts`, `src/specs.ts` |
 | Photo edits | Clean up around the item; never change the item itself | `src/drafts.ts` (`ALLOWED_EDITS`) |
+| Postage size on publishing | A posted item (not collection only or courier) needs a postage size before it can be sent for approval | `src/newlisting.ts` |
 | Buyer's fee (for showing what buyers pay) | 10p + 7% of the first £20 + 4% to £300 + 2% to £4,000 | `src/buyerfee.ts` |
+
+### Postage size check
+
+Live listings are checked so a parcel never goes out on a letter's postage. Details in
+[listing-assistant.md](listing-assistant.md#postage-size-check).
+
+| Rule | Value | Where |
+| --- | --- | --- |
+| Compared | The listing's postage size on eBay against the item's packed size (confirmed in the Inbox, else New listing's parcel, else the item's own size as a lower bound) | `src/postagecheck.ts` |
+| Royal Mail limits | Letter 24 x 16.5 x 0.5 cm, 100 g; Large letter 35.3 x 25 x 2.5 cm, 750 g; Small parcel 45 x 35 x 16 cm, 2 kg; Medium parcel 61 x 46 x 46 cm, 20 kg | `src/postagecheck.ts` (`TIER_LIMITS`) |
+| Too small | A to-do with one notification, which stays until eBay shows a size that fits or a packed size that fits is confirmed (it can't be dismissed) | `src/postagecheck.ts` |
+| Size unknown | "Check the postage size" for listings from the last 14 days, with one notification, kept the same way | `src/postagecheck.ts` (`NEW_DAYS`) |
+| Two or more sizes too big | An ordinary to-do that can be dismissed | `src/postagecheck.ts` |
+| How often | Every 15 minutes: open to-dos every run; listings under 2 days old hourly, then every 6 hours to 14 days, then daily; at most 10 eBay reads a run | `src/postagecheck.ts` (`POSTAGE_SCHEDULE`) |
+| Changes to eBay | None: the owner or a manager fixes the size on eBay | `src/postagecheck.ts` |
 
 ### Rules the owner can edit in the app
 

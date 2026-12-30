@@ -106,9 +106,9 @@ It never changes eBay, and it makes no Claude call.
   | Small parcel | 45 x 35 x 16 cm | 2 kg |
   | Medium parcel | 61 x 46 x 46 cm | 20 kg |
 
-- **What it files:** "Postage too small: set to Letter, needs Small parcel" when the size is too small (with one
-  notification); "Check the postage size: not verified yet" for a listing from the last 14 days when either size is
-  unknown; and "Switch postage to Simple Delivery" for new listings until the switch is seen or confirmed. These
+- **What it files:** "Postage too small: set to Letter, needs Small parcel" when the size is too small; "Check the postage size: not
+  verified yet" for a listing from the last 14 days when either size is unknown (each of these two notifies once,
+  when it first appears); and "Switch postage to Simple Delivery" for new listings until the switch is seen or confirmed. These
   three **can't be dismissed or ticked off**: **Re-check** reads the listing on eBay again and closes it only when the
   size fits, and **Confirm the packed size** saves the measured size, which closes it if it fits. A size two or more
   steps bigger than a known packed size is an ordinary to-do ("Postage may be bigger than needed") that can be

@@ -2,7 +2,7 @@ import type { LogEvent } from "../log";
 import { eventOp, type EventName, type ReasonCode } from "./events";
 import { hashId, pad13, seqId, type Doc, type DocStore, type PatchOp } from "./doc";
 
-// Everything else the app keeps: settings and the eBay token, listings (snapshots, traffic, K's settings,
+// Everything else the app keeps: settings and the eBay token, listings (snapshots, traffic, per-item settings,
 // specs and a per-item "latest" summary), orders, buyer messages and offers, the pricing engine's records,
 // sold-data usage and cache, Claude usage, audit reports, nightly health flags, locks and background jobs.
 
@@ -145,41 +145,14 @@ export interface ItemSettings {
   floor_price: number | null;
   collection_only: number;
   notes: string | null;
-  /** K's own price for a listing with no market to price from; the engine never changes it. */
+  /** The seller's own price for a listing with no market to price from; the engine never changes it. */
   own_price: number | null;
-  /** When K set it (for the 30-day reminder), and when the engine last looked for a market for the item. */
+  /** When it was set (for the 30-day reminder), and when the engine last looked for a market for the item. */
   own_price_set_at?: number | null;
   own_checked_at?: number | null;
 }
 
-/** A packed parcel as a person measured it. */
-export interface MeasuredParcel {
-  lengthCm: number;
-  widthCm: number;
-  heightCm: number;
-  weightKg: number;
-}
-
-/** The postage-size check's record for one listing (src/postagecheck.ts). */
-export interface PostageCheckRow {
-  item_id: string;
-  /** When eBay's listing was last read for it. */
-  checked_at?: number | null;
-  /** The postage size the listing showed then (null: none the app can read), and what eBay's settings were. */
-  listed_tier?: string | null;
-  listed_label?: string | null;
-  listed_fingerprint?: string | null;
-  /** The size the item needs, and where that came from, at that check. */
-  needed_tier?: string | null;
-  needed_source?: string | null;
-  verdict?: string | null;
-  /** The packed size a person confirmed: it overrides every estimate. */
-  verified?: (MeasuredParcel & { by: string; at: number }) | null;
-  /** The size a person said the listing is set to on eBay, for when eBay's reply doesn't show one; tied to eBay's settings then. */
-  confirmed_listed?: { tier: string; fingerprint: string; by: string; at: number } | null;
-}
-
-const minIso =(a: string | null | undefined, b: string | null | undefined) => (!a ? b ?? null : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
+const minIso = (a: string | null | undefined, b: string | null | undefined) => (!a ? b ?? null : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
 
 export function listingsRepo(docs: DocStore) {
   const L = "listings" as const;
@@ -238,6 +211,15 @@ export function listingsRepo(docs: DocStore) {
         ],
         fields: ["taken_at", "price", "quantity_available", "watch_count"],
       }),
+    /** One listing's snapshots (watchers, price) and nightly traffic since a time, oldest first: what changed day to day. */
+    async history(itemId: string, since: number): Promise<{ snapshots: { taken_at: number; watch_count: number; price: number }[]; traffic: { taken_at: number; views_7d: number; impressions_7d: number }[] }> {
+      const rows = await docs.query<any>(L, { pk: itemId, where: [{ f: "type", op: "in", v: ["snapshot", "traffic"] }, { f: "taken_at", op: ">=", v: since }] });
+      const sorted = rows.sort((a, b) => a.taken_at - b.taken_at);
+      return {
+        snapshots: sorted.filter((d) => d.type === "snapshot").map((d) => ({ taken_at: d.taken_at, watch_count: d.watch_count ?? 0, price: d.price })),
+        traffic: sorted.filter((d) => d.type === "traffic").map((d) => ({ taken_at: d.taken_at, views_7d: d.views_7d ?? 0, impressions_7d: d.impressions_7d ?? 0 })),
+      };
+    },
     async writeTraffic(takenAt: number, rows: { itemId: string; views: number; impressions: number }[]) {
       for (const r of rows) {
         await docs.upsert(L, { id: `t:${pad13(takenAt)}`, pk: r.itemId, type: "traffic", item_id: r.itemId, taken_at: takenAt, views_7d: r.views, impressions_7d: r.impressions });
@@ -257,7 +239,7 @@ export function listingsRepo(docs: DocStore) {
       const rows = await docs.query<any>(L, { where: [{ f: "type", op: "=", v: "item_settings" }] });
       return new Map(rows.map((d) => [d.item_id, { collection_only: 0, notes: null, floor_price: null, own_price: null, ...strip(d) } as ItemSettings]));
     },
-    /** K's floor and facts from the app: both replaced, collection-only kept. */
+    /** The floor and facts from the app: both replaced, collection-only kept. */
     async setFloorAndNotes(itemId: string, floor: number | null, notes: string | null) {
       await mutate(docs, L, "settings", itemId, (cur) => ({
         ...(cur ?? { id: "settings", pk: itemId, type: "item_settings", item_id: itemId, collection_only: 0 }),
@@ -265,7 +247,7 @@ export function listingsRepo(docs: DocStore) {
         notes,
       }));
     },
-    /** K's own price, for a listing with no market to price from (null clears it). Other settings kept. */
+    /** The seller's own price, for a listing with no market to price from (null clears it). Other settings kept. */
     async setOwnPrice(itemId: string, price: number | null, now = Date.now()) {
       await mutate(docs, L, "settings", itemId, (cur) => ({
         ...(cur ?? { id: "settings", pk: itemId, type: "item_settings", item_id: itemId, collection_only: 0, floor_price: null, notes: null }),
@@ -286,19 +268,6 @@ export function listingsRepo(docs: DocStore) {
         ...(s.notes != null ? { notes: s.notes } : {}),
         collection_only: s.collection_only ? 1 : 0,
       }));
-    },
-    /** The postage-size check's record for a listing (src/postagecheck.ts): what it last saw, and what a person confirmed. */
-    getPostage: async (itemId: string): Promise<PostageCheckRow | null> => {
-      const d = await docs.get<any>(L, "postage", itemId);
-      return d ? (strip(d) as PostageCheckRow) : null;
-    },
-    async postageAll(): Promise<Map<string, PostageCheckRow>> {
-      const rows = await docs.query<any>(L, { where: [{ f: "type", op: "=", v: "postage_check" }] });
-      return new Map(rows.map((d) => [d.item_id, strip(d) as PostageCheckRow]));
-    },
-    /** Merges into the record: fields given replace, others are kept. */
-    async putPostage(itemId: string, fields: Partial<Omit<PostageCheckRow, "item_id">>) {
-      await mutate(docs, L, "postage", itemId, (cur) => ({ ...(cur ?? { id: "postage", pk: itemId, type: "postage_check", item_id: itemId }), ...fields }));
     },
     getSpecs: async (itemId: string, title: string): Promise<string | null> => {
       const d = await docs.get<any>(L, "specs", itemId);
@@ -332,7 +301,8 @@ export interface OrderDoc {
   fees: number | null;
   currency: string | null;
   status: string | null;
-  items: Record<string, { title: string; quantity: number; price: number | null }>;
+  /** discount: what came off the line (src/ebay/sell.ts, lineDiscount); absent on orders read before 2026-12-30. */
+  items: Record<string, { title: string; quantity: number; price: number | null; discount?: number | null }>;
 }
 
 const safeItem = (id: string) => /^[\w-]{1,64}$/.test(id);
@@ -350,11 +320,11 @@ export interface CommitmentDoc {
 
 export function ordersRepo(docs: DocStore) {
   const O = "orders" as const;
-  const toItems = (items: { itemId: string; title: string; quantity: number; price: number | null }[]) =>
-    Object.fromEntries(items.filter((i) => safeItem(i.itemId)).map((i) => [i.itemId, { title: i.title, quantity: i.quantity, price: i.price }]));
+  const toItems = (items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[]) =>
+    Object.fromEntries(items.filter((i) => safeItem(i.itemId)).map((i) => [i.itemId, { title: i.title, quantity: i.quantity, price: i.price, ...(i.discount === undefined ? {} : { discount: i.discount }) }]));
   return {
     /** Nightly sync from eBay: totals, fees and status updated; items replaced from eBay's list. */
-    async upsertFromApi(orders: { orderId: string; createdAt: number; total: number | null; fees: number | null; currency: string | null; status: string | null; items: { itemId: string; title: string; quantity: number; price: number | null }[] }[]) {
+    async upsertFromApi(orders: { orderId: string; createdAt: number; total: number | null; fees: number | null; currency: string | null; status: string | null; items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[] }[]) {
       for (const o of orders) {
         const items = toItems(o.items);
         await mutate(docs, O, o.orderId, o.orderId, (cur) => {
@@ -385,7 +355,7 @@ export function ordersRepo(docs: DocStore) {
       }
       return added;
     },
-    /** True once per order: the caller may tell K about this sale. */
+    /** True once per order: the caller may tell the owner about this sale. */
     async announce(orderId: string, at: number): Promise<boolean> {
       let first = false;
       await mutate(docs, O, orderId, orderId, (cur) => {
@@ -513,7 +483,7 @@ export function pricingRepo(docs: DocStore) {
   const P = "pricing" as const;
   const paramsId = docIds.params;
   return {
-    /** Records a decision; for one of K's items, also updates that item's latest decision, in one batch. */
+    /** Records a decision; for one of the seller's items, also updates that item's latest decision, in one batch. */
     async recordDecision(r: DecisionRow) {
       const doc = { id: seqId(r.at), pk: r.item_id ?? "none", type: "decision", ...r };
       if (!r.item_id) {
@@ -557,7 +527,7 @@ export function pricingRepo(docs: DocStore) {
           ],
         })
       ).map((d) => strip(d) as DecisionRow),
-    /** Every decision for K's own items since a time, without the stored result (for the read-only exports). */
+    /** Every decision for the seller's own items since a time, without the stored result (for the read-only exports). */
     decisionSummaries: async (since: number): Promise<Omit<DecisionRow, "result">[]> =>
       docs.query<Omit<DecisionRow, "result">>(P, {
         where: [
@@ -689,10 +659,41 @@ export function soldDataRepo(docs: DocStore) {
       const d = await docs.get<any>("cache", id, id);
       return d && d.fetched_at > minFetchedAt ? d.sales : null;
     },
+    /** A cached search with when it was fetched, however old (the nightly compares it with the last price check). */
+    async cacheEntry(key: string): Promise<{ fetched_at: number; sales: string } | null> {
+      const id = await docIds.solddata(key);
+      const d = await docs.get<any>("cache", id, id);
+      return d ? { fetched_at: d.fetched_at, sales: d.sales } : null;
+    },
     async cachePut(key: string, provider: string, fetchedAt: number, sales: string, ttlDays: number) {
       const id = await docIds.solddata(key);
       await docs.upsert("cache", { id, pk: id, type: "solddata", key, provider, fetched_at: fetchedAt, sales, ttl: ttlDays * 86_400 });
     },
+  };
+}
+
+// --- The daily summary (container jobs, partition "summary"): one document per night, kept 120 days ---
+
+export function summariesRepo(docs: DocStore) {
+  const J = "jobs" as const;
+  const PK = "summary";
+  return {
+    /** Saves a night's summary; a second run the same day replaces it. `day` is YYYY-MM-DD. */
+    async put<T extends { day: string; at: number }>(s: T) {
+      await docs.upsert(J, { ...s, id: `summary:${s.day}`, pk: PK, type: "daily_summary", created_at: s.at, ttl: 120 * 86_400 });
+    },
+    get: async <T>(day: string): Promise<T | null> => {
+      const d = await docs.get<any>(J, `summary:${day}`, PK);
+      if (!d) return null;
+      const { created_at, ...rest } = strip(d);
+      return rest as T;
+    },
+    /** The newest summaries first. */
+    recent: async <T>(limit = 1): Promise<T[]> =>
+      (await docs.query<any>(J, { pk: PK, where: [{ f: "type", op: "=", v: "daily_summary" }], orderBy: ["created_at", "desc"], limit })).map((d) => {
+        const { created_at, ...rest } = strip(d);
+        return rest as T;
+      }),
   };
 }
 

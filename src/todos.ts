@@ -3,14 +3,14 @@ import type { AuditReport, Finding } from "./firstday";
 import { claudeAvailable } from "./rules";
 import type { TodoInput } from "./store";
 
-// Inbox to-dos (docs/approvals.md, "To-dos"): everything that needs K but isn't an eBay change. The first-day
+// Inbox to-dos (docs/approvals.md, "To-dos"): everything that needs the owner but isn't an eBay change. The first-day
 // audit and the nightly run file them; each says what to do, first. Three kinds:
-// - answer: only what K alone can know, with the answer box in the Inbox: what an item is when the engine
+// - answer: only what the owner alone can know, with the answer box in the Inbox: what an item is when the engine
 //   can't tell, the price when nothing comparable has sold, a fault. Never something Claude can do itself
-//   (K, 2026-11-05): missing measurements are part of Claude's listing review, not a question.
+//   (the owner's decision): missing measurements are part of Claude's listing review, not a question.
 // - claude: one per listing, "let Claude improve this listing"; it runs the Claude listing review, which files
 //   ordinary approval labels.
-// - you: something only K can do on eBay or in the app (photos, Best Offer), closed with Done or Dismiss.
+// - you: something only the owner can do on eBay or in the app (photos, Best Offer), closed with Done or Dismiss.
 // Findings that already have an approval label (fix "proposal") get no to-do: the label is the item.
 
 const firstLine = (s: string) => s.split(/(?<=\.)\s/)[0].replace(/\.$/, "");
@@ -24,7 +24,7 @@ interface Wording {
   fp?: (f: Finding) => string;
 }
 
-/** How each of K's to-do checks reads in the Inbox. Unlisted codes fall back to the finding's own words. */
+/** How each to-do check reads in the Inbox. Unlisted codes fall back to the finding's own words. */
 const WORDING: Record<string, Wording> = {
   engine_question: {
     kind: "answer",
@@ -73,7 +73,7 @@ const WORDING: Record<string, Wording> = {
 /** Every check the audit files to-dos for: an audit run is responsible for all of them, on every listing. */
 export const AUDIT_TODO_CODES = ["claude_review", ...Object.keys(WORDING), "measurements" /* now part of claude_review */];
 
-/** Turns a finding K must deal with into a to-do. */
+/** Turns a finding the owner must deal with into a to-do. */
 function fromFinding(f: Finding): TodoInput {
   const w = WORDING[f.code] ?? { kind: "you" as const, title: f.title, detail: (x: Finding) => x.detail };
   const policy = f.area === "settings" ? f.title : null;
@@ -90,7 +90,7 @@ function fromFinding(f: Finding): TodoInput {
   };
 }
 
-/** The audit's to-dos: one Claude review per listing that needs one, and each finding only K can fix. */
+/** The audit's to-dos: one Claude review per listing that needs one, and each finding only the owner can fix. */
 export function auditTodos(report: Pick<AuditReport, "listings" | "findings">): TodoInput[] {
   const out: TodoInput[] = [];
   for (const l of report.listings) {
@@ -149,7 +149,7 @@ const OLD_TITLES: [RegExp, string][] = [
 export const oldCode = (title: string) => OLD_TITLES.find(([re]) => re.test(title))?.[1] ?? `other:${title}`;
 
 function withCodes<R extends Pick<AuditReport, "listings" | "findings">>(report: R): R {
-  // Old reports asked K for missing measurements; Claude fills them now (from K's facts or published specs).
+  // Old reports asked for missing measurements; Claude fills them now (from the owner's facts or published specs).
   const fix = (f: Finding): Finding => {
     const code = f.code ?? oldCode(f.title);
     return { ...f, code, fix: code === "measurements" && f.fix === "you" ? "claude" : f.fix };
@@ -159,7 +159,7 @@ function withCodes<R extends Pick<AuditReport, "listings" | "findings">>(report:
 
 /** The nightly price review's questions, for the listings it priced this run. */
 export async function filePriceQuestions(env: Env, priced: string[], asked: { itemId: string; title: string; question: string; reason?: string }[], now: number) {
-  // With Claude off the engine can't read K's answer about what the item is, so it isn't asked for; a price is.
+  // With Claude off the engine can't read the owner's answer about what the item is, so it isn't asked for; a price is.
   const codes = claudeAvailable(env) ? ["engine_question", "own_price"] : ["own_price"];
   const todos = asked.map((a) =>
     fromFinding({
@@ -176,7 +176,7 @@ export async function filePriceQuestions(env: Env, priced: string[], asked: { it
   return env.store.todos.sync("nightly", { codes, itemIds: priced }, todos.filter((x) => codes.includes(x.code)), now);
 }
 
-/** A price in K's words ("£65", "65.50", "about 60 quid"): the first amount, or null. */
+/** A price in the owner's words ("£65", "65.50", "about 60 quid"): the first amount, or null. */
 export function parsePrice(text: string): number | null {
   const m = text.replace(/,/g, "").match(/(\d+(?:\.\d{1,2})?)/);
   const n = m ? Number(m[1]) : NaN;
@@ -184,7 +184,7 @@ export function parsePrice(text: string): number | null {
 }
 
 /**
- * Closes to-dos that no longer apply. Health flags alone are never a to-do (K, 2026-11-24): "help buyers find this
+ * Closes to-dos that no longer apply. Health flags alone are never a to-do: "help buyers find this
  * listing" with nothing to approve helps nobody. The sales ladder files the step that can be taken, as a label, and
  * says nothing when there isn't one; the flags themselves stay on Insights.
  */
@@ -194,13 +194,13 @@ export async function closeStaleTodos(env: Env, live: { itemId: string }[], now:
   return { opened: r.opened, resolved: r.resolved + (await env.store.todos.resolveForEnded(ids, now)) };
 }
 
-/** Days an own-priced listing may go unsold before the Inbox suggests K reviews the price (and again after each further period). */
+/** Days an own-priced listing may go unsold before the Inbox suggests reviewing the price (and again after each further period). */
 export const OWN_PRICE_REVIEW_DAYS = 30;
 
 /**
- * A listing on K's own price isn't forgotten (K, 2026-11-05): after 30 days unsold, a to-do suggests K reviews
+ * A listing on an own price isn't forgotten: after 30 days unsold, a to-do suggests the owner reviews
  * it, with what has happened since. Dismissed, it comes back after the next 30 days (the period is in the
- * fingerprint). It closes when the listing ends or K's price is cleared.
+ * fingerprint). It closes when the listing ends or the own price is cleared.
  */
 export async function fileOwnPriceReminders(
   env: Env,
@@ -233,7 +233,7 @@ export async function fileOwnPriceReminders(
   return env.store.todos.sync("nightly", { codes: ["own_price_review"], itemIds: live.map((l) => l.itemId) }, todos, now);
 }
 
-/** Claude's closing sentence for K, from a triage run's text. */
+/** Claude's closing sentence for the owner, from a triage run's text. */
 export function lastSentence(text: string): string {
   const t = text.trim().split(/\n+/).filter(Boolean).at(-1) ?? "";
   return t.length > 300 ? `${t.slice(0, 297)}...` : t;

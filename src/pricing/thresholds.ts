@@ -1,8 +1,8 @@
 // A listing's Best Offer thresholds, moved with its price (docs/pricing-engine.md, "Offer thresholds"). eBay
 // refuses a price change that leaves the auto-accept or auto-decline price at or above the new Buy It Now price
 // ("The amount that will be automatically declined can't be greater than or equal to the Buy It Now price"), so a
-// price change carries both thresholds with it, in the same revise call (src/ebay/write.ts). K's own settings are kept
-// as a share of the price: an auto-accept at 90% of the old price is 90% of the new one. Never below K's floor,
+// price change carries both thresholds with it, in the same revise call (src/ebay/write.ts). The seller's own settings are kept
+// as a share of the price: an auto-accept at 90% of the old price is 90% of the new one. Never below the floor,
 // and always auto-decline < auto-accept < price, as eBay requires. Pure: no I/O.
 
 import { num } from "../util";
@@ -27,7 +27,7 @@ const pence = (x: number) => Math.round(x * 100);
 const pounds = (p: number) => p / 100;
 const money = (x: number) => `£${x.toFixed(2)}`;
 
-/** The Best Offer settings GetItem returns for one of K's own listings (ListingDetails is only shown to the seller). */
+/** The Best Offer settings GetItem returns for one of the seller's own listings (ListingDetails is only shown to the seller). */
 export function offerSettingsOf(item: any): ListingOfferSettings {
   const ld = item?.ListingDetails ?? {};
   const price = item?.StartPrice ?? item?.BuyItNowPrice ?? item?.SellingStatus?.CurrentPrice;
@@ -45,7 +45,7 @@ export function offerSettingsOf(item: any): ListingOfferSettings {
 
 /**
  * The thresholds to send with a new price. Each keeps its share of the old price (rounded down to the penny), is
- * raised to K's floor if it would fall below it, and is kept under the new price (auto-accept a penny under at most,
+ * raised to the floor if it would fall below it, and is kept under the new price (auto-accept a penny under at most,
  * auto-decline a penny under the auto-accept). Blocked when that can't be done without going under the floor.
  */
 export function planThresholds(s: ListingOfferSettings, newPrice: number, floor: number | null): ThresholdPlan {
@@ -80,5 +80,5 @@ export function planThresholds(s: ListingOfferSettings, newPrice: number, floor:
 /** Whether a floor this close to the new price could block the change (only then is the listing looked up early). */
 export const floorMayBlock = (newPrice: number, floor: number | null | undefined) => floor != null && floor > 0 && pence(floor) > pence(newPrice) - 2;
 
-/** What a price label tells K about the thresholds (the push; web/src/screens.tsx says the same on the label). */
+/** What a price label says about the thresholds (the push; web/src/screens.tsx says the same on the label). */
 export const OFFER_THRESHOLDS_NOTE = "Any Best Offer auto-accept and auto-decline prices move with it, keeping their share of the price and never below your floor.";

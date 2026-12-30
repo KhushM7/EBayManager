@@ -1,12 +1,12 @@
 # The Power Automate flows
 
-**Both flows are turned off (2026-11-24, K):** they were built and run against Sandbox, then switched off so nothing sends email. Turn one back on from My flows → the flow → Turn on.
+**Both flows are turned off (2026-11-24):** they were built and run against Sandbox, then switched off so nothing sends email. Turn one back on from My flows → the flow → Turn on.
 
 Three scheduled cloud flows over the read-only connector (`../connector/`). They read and they tell people.
 None of them decides anything: there is no action in the connector that could, and every button opens
 EBayManager, where a signed-in person approves or rejects as always.
 
-**Built and tested against Sandbox (2026-11-19):** the weekly digest and the approval nudges, in K's developer
+**Built and tested against Sandbox (2026-11-19):** the weekly digest and the approval nudges, in the owner's developer
 environment, sending from Outlook.com. **Not built:** the Teams card, because the work account has no Teams licence
 (see Flow 3). Expressions are written as Power Automate expects them; check each step's name matches (an
 expression names its step, with spaces as underscores).
@@ -16,10 +16,10 @@ expression names its step, with spaces as underscores).
 The recipe first said Office 365 Outlook. On a Developer Plan tenant that doesn't work and neither does the obvious
 fallback:
 
-- **Office 365 Outlook** needs an Exchange mailbox, and a work account made in K's own Entra directory has none.
+- **Office 365 Outlook** needs an Exchange mailbox, and a work account made in the owner's own Entra directory has none.
 - **Mail** ("Send an email notification (V3)", free) creates its connection, then every send fails with 401: *"The
   Mail connector is currently restricted for new tenants."*
-- **Outlook.com** → **Send an email (V2)** works. It signs in with K's personal @outlook.com account (a pop-up K
+- **Outlook.com** → **Send an email (V2)** works. It signs in with the owner's personal @outlook.com account (a pop-up the owner
   completes) and sends from that address. It's a standard connector, so it costs nothing.
 
 ## Working in the new designer
@@ -98,13 +98,13 @@ account, where it also needs a signed-in device). Opening it shows the change; t
 The digest is written by the app in plain English: what sold, what is waiting and for whom, what was suggested
 and why. It carries no buyer names or messages. Replies to buyers are counted but never quoted.
 
-## Flow 3. Teams card for K
+## Flow 3. Teams card for the owner
 
 **Not built (2026-11-19):** posting as the Flow bot needs a Teams licence, and the work account has none (Teams sends
-it back to the sign-in page). Microsoft 365 or Teams Essentials would cost money, so this waits for K's decision.
+it back to the sign-in page). Microsoft 365 or Teams Essentials would cost money, so this waits for the owner's decision.
 The recipe below is unchanged and untested.
 
-New proposals appear as an adaptive card in K's Teams chat with the Flow bot.
+New proposals appear as an adaptive card in the owner's Teams chat with the Flow bot.
 
 1. Trigger **Recurrence**: every 15 minutes.
 2. EBayManager (read-only) → **List changes waiting for a decision**.
@@ -113,7 +113,7 @@ New proposals appear as an adaptive card in K's Teams chat with the Flow bot.
    @less(item()?['hours_waiting'], 0.25)
    ```
 4. **Apply to each** over `body('New')`:
-   - Microsoft Teams → **Post card in a chat or channel**: post as Flow bot, post in Chat with Flow bot, recipient K. Adaptive card: the contents of `teams-card.json`.
+   - Microsoft Teams → **Post card in a chat or channel**: post as Flow bot, post in Chat with Flow bot, recipient: the owner. Adaptive card: the contents of `teams-card.json`.
 
 The card's buttons are `Action.OpenUrl` only. There is no `Action.Submit` or `Action.Execute`, so the flow
 never receives a decision and has nothing to record or apply.
@@ -126,7 +126,7 @@ the app is still the main alert, and Flow 1 catches anything left waiting.
 What was checked on 2026-11-19, against Sandbox:
 
 - **Weekly digest:** run by hand. Get the digest returned the week (0 sales, 3 waiting, 9 suggested, Claude cost)
-  with no buyer details, and the email reached K's Gmail.
+  with no buyer details, and the email reached the owner's Gmail.
 - **Approval nudges:** run by hand with the real filter. Two changes were waiting (the first had waited 91 hours, 77 left), neither in a
   reminder window, so nothing was sent, as intended. Then, for one test run, the filter was widened to every waiting
   change. Two emails arrived with the right subject, reason, hours left and the app link (Sandbox gives no signed

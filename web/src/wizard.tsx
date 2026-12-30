@@ -726,7 +726,7 @@ function Wizard({ id, me, onSignedOut, onChanged, go }: ScreenProps & { id: stri
 
 // ---- Step 1: photos ----
 
-/** What it is in K's words: optional, shown to Claude with the photos, and eBay's category search falls back on it. */
+/** What it is in the seller's words: optional, shown to Claude with the photos, and eBay's category search falls back on it. */
 function ItsName({ draft, onSave }: { draft: Draft; onSave: (title: string) => void }) {
   const [v, setV] = useState(draft.title ?? "");
   return (
@@ -1013,7 +1013,7 @@ function PhotoCard(props: {
   );
 }
 
-// ---- Step 2: Claude's photo check and K's facts ----
+// ---- Step 2: Claude's photo check and the seller's facts ----
 
 function ReviewSummary({ draft }: { draft: Draft }) {
   const r = draft.review!;
@@ -1497,7 +1497,7 @@ interface PostageForm {
   only: boolean;
   /** A Simple Delivery size code, "courier", or "" to let the app work it out from the parcel. */
   size: string;
-  /** True once K picks the size from the list; then it's saved as K's choice. */
+  /** True once the seller picks the size from the list; then it's saved as their choice. */
   sizeMine: boolean;
 }
 const postageForm = (d: Draft): PostageForm => ({
@@ -1527,7 +1527,7 @@ const postageBody = (f: PostageForm) => {
     collectionOnly: f.only,
     postcode: f.postcode,
     parcel: Object.values(parcel).every((v) => v > 0) ? parcel : null,
-    // K's own choice is kept; otherwise the server works the size out from the parcel.
+    // The seller's own choice is kept; otherwise the server works the size out from the parcel.
     ...(f.sizeMine && f.size === "courier" ? { mode: "courier" } : f.sizeMine && f.size ? { size: f.size } : {}),
   };
 };
@@ -1641,7 +1641,7 @@ function PostageStep(props: {
               <div class="evidence text-sm">
                 <p class="font-semibold">After it's listed: switch it to Simple Delivery</p>
                 <p class="mt-1">
-                  eBay doesn't let apps set Simple Delivery, so it goes live with the postage below. You'll get a to-do in the Inbox: in Seller Hub, Edit the listing, choose <strong>Buyer pays postage</strong>, then <strong>{sized}</strong>. If eBay recommends a different size there, use eBay's.
+                  eBay doesn't let apps set Simple Delivery, so it goes live with the postage below. You'll get a to-do in the Inbox: in Seller Hub, Edit the listing, then Delivery, <strong>Simple Delivery</strong>, package size <strong>{sized}</strong>.
                 </p>
               </div>
             )}

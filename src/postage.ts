@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { recordFailure, watched } from "./services";
 
-// Postage quotes for a new listing (docs/add-listing.md, K's choice on 2026-11-05): the Parcel2Go Quoting API,
+// Postage quotes for a new listing (docs/add-listing.md): the Parcel2Go Quoting API,
 // kept to the carriers eBay uses for Simple Delivery (Evri, Royal Mail, DHL, InPost), cheapest first.
 //
 // From Parcel2Go's API docs (read 2026-11-05, https://www.parcel2go.com/api/docs/): OAuth2 client credentials
@@ -13,13 +13,13 @@ import { recordFailure, watched } from "./services";
 //
 // Each quote's fields were checked against real live replies on 2026-11-06 (scripts/parcel2go-quote.mjs, 34 to
 // 41 quotes a parcel in about 3 s): Service.CourierName ("Royal Mail", "Evri Drop-off", "InPost"), Service.Name
-// ("Royal Mail 48 Tracked Small"), TotalPrice (pounds, VAT included, what K would pay), CurrencyCode "GBP".
-// K's credentials are live ones (the sandbox API refuses them), and quoting is free and books nothing.
+// ("Royal Mail 48 Tracked Small"), TotalPrice (pounds, VAT included, what the seller would pay), CurrencyCode "GBP".
+// The credentials are live ones (the sandbox API refuses them), and quoting is free and books nothing.
 
 /** readQuote() is checked against a real Parcel2Go reply (2026-11-06). */
 export const QUOTE_FORMAT_CONFIRMED = true;
 
-/** The carriers eBay uses for Simple Delivery (K, 2026-11-05). */
+/** The carriers eBay uses for Simple Delivery. */
 export const SIMPLE_DELIVERY_CARRIERS = ["Evri", "Royal Mail", "DHL", "InPost"] as const;
 
 export interface Quote {
@@ -116,10 +116,10 @@ export async function parcelQuotes(env: Env, p: Parcel, valueGbp: number, opts: 
 // ---------------------------------------------------------------- Simple Delivery parcel sizes
 //
 // The sizes eBay UK offers a seller choosing "Buyer pays postage" (Simple Delivery), exactly as eBay's listing
-// form showed them to K on 2026-11-06 (K's screenshot, an air fryer: eBay recommended Medium parcel, up to 10 kg).
+// form showed them on 2026-11-06 (a screenshot, an air fryer: eBay recommended Medium parcel, up to 10 kg).
 // eBay's help page lists only carrier limits, not these choices. Simple Delivery can't be set through eBay's API
-// (eBay developer support), so K switches a listing to it in Seller Hub after it's published, choosing this size;
-// the app files that as an Inbox to-do. Picking a size too small costs K the difference plus a £1 fee at the post
+// (eBay developer support), so the seller switches a listing to it in Seller Hub after it's published, choosing this size;
+// the app files that as an Inbox to-do. Picking a size too small costs the seller the difference plus a £1 fee at the post
 // office, so the choice errs larger: the parcel must fit every side, and its weight stays 5% under the band.
 
 export interface Parcel {

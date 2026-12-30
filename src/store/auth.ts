@@ -1,6 +1,6 @@
 import { seqId, type DocStore } from "./doc";
 
-// Sign-in state. The people themselves aren't stored here: they come from K's PEOPLE list (src/auth/people.ts).
+// Sign-in state. The people themselves aren't stored here: they come from the owner's PEOPLE list (src/auth/people.ts).
 // The "auth" partition keeps, per person, the last authenticator time step used (so a code works once).
 // Sessions, eBay sign-in challenges and failed attempts are short-lived and expire by TTL ("ephemeral").
 // Documents from the old passkey sign-in (people, passkeys, recovery codes, invites) are no longer read.

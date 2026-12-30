@@ -1,12 +1,12 @@
 import type { Env } from "../env";
 import { accuracyTable, healthTable, listingsDailyTable, listingsTable, priceDecisionsTable, proposalsTable, salesTable, spendTable } from "./tables";
 
-// The nightly export for Power BI (docs/power-platform.md, Phase 1): each read-only table as a CSV file. The
+// The nightly export for Power BI (docs/power-platform.md): each read-only table as a CSV file. The
 // 02:00 run writes them to the private `exports` Blob container; /api/ro/export/<name>.csv serves the stored
 // file (or builds it there and then if the nightly hasn't written one). The same tables, so the same rule: no
 // buyer personal data.
 
-/** Two years: K's imported sales go back to 2025. */
+/** Two years: the imported sales go back to 2025. */
 const EXPORT_DAYS = 730;
 const DAY = 86_400_000;
 

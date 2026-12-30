@@ -3,7 +3,7 @@ import { api, SignedOut } from "./api";
 import { ago } from "./format";
 import { Icons } from "./ui";
 
-// K's standing rules for how Claude writes listings (src/guidance.ts): a suggestion box. The owner says what a
+// The owner's standing rules for how Claude writes listings (src/guidance.ts): a suggestion box. The owner says what a
 // description should do differently next time; Claude turns that into a rule to confirm; every later listing
 // follows it. Owner only: the server refuses anyone else, and these pieces are only drawn for the owner.
 

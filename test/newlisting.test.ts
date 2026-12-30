@@ -75,7 +75,7 @@ describe("keeping only sourced facts", () => {
     specs: [{ name: "Item Weight", value: "7.3 kg", source: "https://www.dyson.co.uk/spec" }],
   };
 
-  it("keeps a value found in its photo, K's facts or a spec page, and drops the rest with the reason", () => {
+  it("keeps a value found in its photo, the seller's facts or a spec page, and drops the rest with the reason", () => {
     const { kept, dropped } = sourcedSpecifics(
       [
         { name: "Brand", values: ["Dyson"], source: "photo", ref: "1" },
@@ -95,7 +95,7 @@ describe("keeping only sourced facts", () => {
       "Colour=Grey@photo",
       "Item Weight=7.3 kg@spec",
     ]);
-    // "upright" is one of eBay's values, but K never said it: dropped.
+    // "upright" is one of eBay's values, but the seller never said it: dropped.
     expect(dropped).toEqual([
       "Type: the value isn't in its source (you)",
       "Colour: the value isn't in its source (photo 2)",
@@ -118,7 +118,7 @@ describe("keeping only sourced facts", () => {
   });
 });
 
-describe("the review and K's facts", () => {
+describe("the review and the seller's facts", () => {
   it("keeps the review within bounds and only calls it exact with a brand and model", () => {
     const r = cleanReview(
       { product: "Dyson vacuum", exact: true, brand: "Dyson", model: "", group: "vacuums", condition: "broken", visibleFacts: [{ fact: "label", photo: 9 }], flaws: [], missingShots: [], photoNotes: [], questions: [{ id: "Works?", question: "Does it work?", why: "x" }, { id: "works", question: "dup", why: "" }] },
@@ -128,7 +128,7 @@ describe("the review and K's facts", () => {
     expect(r).toMatchObject({ exact: false, condition: "unknown", visibleFacts: [{ fact: "label", photo: 3 }], questions: [{ id: "works_", question: "Does it work?", why: "x" }, { id: "works" }] });
   });
 
-  it("keeps K's answers only to the questions asked, condition always K's", () => {
+  it("keeps the seller's answers only to the questions asked, condition always theirs", () => {
     const review = cleanReview({ product: "x", questions: [{ id: "works", question: "Does it work?", why: "" }] }, 1, 1);
     const f = cleanFacts({ condition: "parts", works: " Motor works ", answers: { works: "Yes, tested", sneaky: "x" } }, review);
     expect(f).toMatchObject({ condition: "parts", works: "Motor works", answers: { works: "Yes, tested" } });
@@ -257,7 +257,7 @@ describe("a new listing, end to end", () => {
     expect(missingSteps((await env.store.drafts.get(d0.id))!)[0]).toBe("Check the photos.");
 
     // L2: the condition comes first (it changes what the photo check may suggest), then Claude sees both photos
-    // as image data; eBay suggests the category; the question for K.
+    // as image data; eBay suggests the category; the question for the seller.
     await expect(reviewDraft(env, d0.id, api)).rejects.toThrow(/condition/);
     await saveFacts(env, d0.id, { condition: "parts" });
     const reviewed = await reviewDraft(env, d0.id, api);
@@ -274,7 +274,7 @@ describe("a new listing, end to end", () => {
     expect(composed.listing).toMatchObject({ title: "Dyson Cinetic Big Ball Animal Upright Vacuum Spares or Repair Split Hose", specifics: [{ name: "Brand", values: ["Dyson"], source: "photo" }] });
     expect(composed.listing!.dropped).toEqual(["Colour: the value isn't in its source (photo 1)"]);
 
-    // L4: no sold-data providers here, so nothing comparable: K's own price is allowed; any other is not.
+    // L4: no sold-data providers here, so nothing comparable: an own price is allowed; any other is not.
     const priced = await priceDraft(env, d0.id, api);
     expect(priced.pricing).toMatchObject({ strategy: "ask", reason: "no_sales" });
     await expect(choosePrice(env, d0.id, { value: 30, floor: 40 })).rejects.toThrow(/floor/);
@@ -461,11 +461,11 @@ describe("a new listing, end to end", () => {
         expect(result).toBe("AddFixedPriceItem ok, item 110500000001 (without photos: eBay Sandbox's picture service is down)");
         expect(calls.filter((c) => c !== "GetMyeBaySelling" && c !== "rest")).toEqual(["VerifyAddFixedPriceItem", "UploadSiteHostedPictures", "AddFixedPriceItem"]);
         expect((await env.store.drafts.get(d.id))!.status).toBe("published");
-        // Once live, K is told to switch it to Simple Delivery at the chosen size (the API can't).
+        // Once live, the seller is told to switch it to Simple Delivery at the chosen size (the API can't).
         const [todo] = await env.store.todos.list("open");
         expect(todo).toMatchObject({ kind: "you", item_id: "110500000001", title: "Switch postage to Simple Delivery: Medium parcel, up to 10 kg" });
-        expect(todo.detail).toMatch(/Choose Medium parcel \(61 x 46 x 46 cm\), then Up to 10 kg/);
-        expect(todo.detail).toMatch(/42 x 33 x 30 cm, 4.4 kg/);
+        expect(todo.detail).toMatch(/Package size: Medium parcel, up to 10 kg \(61 x 46 x 46 cm\)/);
+        expect(todo.detail.split("\n")[0]).toBe("\u26a0 Picking a smaller size than this means we pay the difference when it sells.");
       } else {
         expect(result).toMatch(/Internal error to the application/);
         expect(calls).not.toContain("AddFixedPriceItem");

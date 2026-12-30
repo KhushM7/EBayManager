@@ -1,8 +1,8 @@
-// Uploads an environment's secrets to its Key Vault (docs/architecture.md), replacing `wrangler secret
-// bulk`. Sandbox reads .dev.vars, production reads .prod.vars (both gitignored). Each value goes to Key Vault
+// Uploads an environment's secrets to its Key Vault (docs/architecture.md).
+// Sandbox reads .dev.vars, production reads .prod.vars (both gitignored). Each value goes to Key Vault
 // through a private temporary file that is deleted at once; nothing is printed except key names.
 //   node scripts/azure-secrets.mjs sandbox
-//   $env:EBAY_CONFIRM_PRODUCTION='yes'; node scripts/azure-secrets.mjs production   (K only)
+//   $env:EBAY_CONFIRM_PRODUCTION='yes'; node scripts/azure-secrets.mjs production   (owner only)
 import { readFileSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

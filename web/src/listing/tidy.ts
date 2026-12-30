@@ -1,6 +1,6 @@
 // Background tidy-up for listing photos (docs/add-listing.md, decision 4): ordinary edits only, the kind anyone
 // could make in a basic photo editor, and nothing generative. Done on the phone with plain arithmetic on the
-// pixels; the original is kept and K chooses per photo.
+// pixels; the original is kept and the user chooses per photo.
 //
 // - White balance and exposure: one multiplier per colour channel, applied to the whole photo alike, so the
 //   plain background reads as neutral and bright. Nothing on the item is changed locally.

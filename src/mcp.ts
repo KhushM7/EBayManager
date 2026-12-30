@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import { tools } from "./tools";
 import { rpc, rpcResponse, type RpcRequest } from "./mcp-core";
 
-// K's own MCP endpoint (/mcp, Sandbox only): the full tool set over the minimal server in src/mcp-core.ts.
+// The owner's own MCP endpoint (/mcp, Sandbox only): the full tool set over the minimal server in src/mcp-core.ts.
 const SERVER = {
   name: "ebay-autopilot",
   instructions: "K's eBay seller tools. Nothing on eBay is ever changed directly: use the propose_* tools, which wait for K's approval.",

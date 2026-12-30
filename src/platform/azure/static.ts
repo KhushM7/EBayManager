@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 
 // The dashboard and PWA (web/dist, copied next to the function code at build time), served from memory with
-// the single-page-app fallback that Workers static assets used to provide. Only GET and HEAD; files are
+// the single-page-app fallback. Only GET and HEAD; files are
 // looked up by exact path, so ".." and other tricks can't reach anything outside web/dist.
 
 const TYPES: Record<string, string> = {

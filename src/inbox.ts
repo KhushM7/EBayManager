@@ -4,6 +4,7 @@ import { getActiveOffers, getItemOffers, getUnansweredQuestions, logCall, MAX_QU
 import { canMessage, getConversations } from "./ebay/messages";
 import { getItem } from "./ebay/trading";
 import { closeAnsweredReply, proposeAndNotify } from "./proposals";
+import { briefFor, briefText } from "./brief";
 import { currentPricing } from "./pricing/engine";
 import { answerOffer } from "./pricing/offers";
 import { withStyle } from "./style";
@@ -16,7 +17,7 @@ import { stripHtml } from "./util";
 
 // Every 5 minutes: read new buyer questions and Best Offers (read-only polling, so no eBay notification
 // settings need changing), draft a reply or suggest a response with Haiku, and file each as a proposal.
-// K leads negotiation: nothing reaches a buyer until K approves it, and K can edit any draft in the Inbox.
+// The seller leads negotiation: nothing reaches a buyer until it's approved, and the owner can edit any draft in the Inbox.
 
 export const QUESTION_SYSTEM = `You draft K's reply to a buyer's question about one of K's eBay UK listings. K reads and approves every reply before it is sent, and can edit it.
 
@@ -63,7 +64,7 @@ export async function listingContext(env: Env, itemId: string): Promise<string> 
 }
 
 /**
- * Applies K's floor to a suggestion, in code: never accept or counter below it. A "decline" that names a
+ * Applies the floor to a suggestion, in code: never accept or counter below it. A "decline" that names a
  * counter price is a counter, so what eBay receives matches the message to the buyer.
  */
 export function enforceFloor(suggestion: OfferSuggestion, offer: Offer, floor: number | null): OfferSuggestion & { flags: string[] } {
@@ -82,7 +83,7 @@ export function enforceFloor(suggestion: OfferSuggestion, offer: Offer, floor: n
   return { ...s, flags };
 }
 
-/** Without Claude: a plain suggestion from the same guide, for K to adjust. */
+/** Without Claude: a plain suggestion from the same guide, for the owner to adjust. */
 export function defaultSuggestion(offer: Offer): OfferSuggestion {
   const list = offer.listPrice ?? offer.price;
   const gap = list > 0 ? (list - offer.price) / list : 0;
@@ -107,7 +108,7 @@ async function handleQuestion(env: Env, q: Question) {
           prompt: `Listing details:\n${await listingContext(env, q.itemId)}\n\nBuyer's question:\n${q.body}`,
         })) ?? "";
   } catch (err) {
-    // No draft (budget reached, Claude unavailable): K writes the reply in the Inbox.
+    // No draft (budget reached, Claude unavailable): the owner writes the reply in the Inbox.
     await log(env, "warn", "inbox.reply_draft_failed", { itemId: q.itemId, err });
   }
   const out = await proposeAndNotify(
@@ -129,7 +130,7 @@ async function handleQuestion(env: Env, q: Question) {
 /**
  * A question eBay no longer lists as unanswered was answered somewhere else (someone replied in the eBay app), so
  * its draft reply waiting in the Inbox closes rather than send a second answer. Messages written in the Messages
- * tab (new_message) are K's own and left alone.
+ * tab (new_message) are the owner's own and left alone.
  */
 async function closeAnsweredQuestions(env: Env, open: Set<string>, now: number) {
   const waiting = await env.store.proposals.listWhere([
@@ -142,7 +143,7 @@ async function closeAnsweredQuestions(env: Env, open: Set<string>, now: number) 
   }
 }
 
-/** At or above the asking price. Both are what K receives: eBay adds the buyer's fee to each (src/buyerfee.ts). */
+/** At or above the asking price. Both are what the seller receives: eBay adds the buyer's fee to each (src/buyerfee.ts). */
 export function isFullPrice(price: number, listPrice: number | null): boolean {
   if (listPrice == null || !(listPrice > 0)) return false;
   return price >= listPrice - 0.005;
@@ -159,6 +160,7 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
   const plain = defaultSuggestion(o);
   let suggestion: OfferSuggestion = { ...plain, reason: `${plain.reason} No market price for this item yet, so this is the simple guide.` };
   let engine: { strategy: string; price: number | null; reservation: number } | null = null;
+  let market: string | null = null;
   if (full) suggestion = { action: "accept", counterPrice: null, message: "", reason: "Full asking price." };
   else
     try {
@@ -168,6 +170,7 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
       if (r && a) {
         suggestion = { action: a.action, counterPrice: a.counterPrice, message: "", reason: a.reason };
         engine = { strategy: r.decision.strategy, price: r.decision.price, reservation: a.reservation };
+        market = r.decision.market ?? null;
       }
       await log(env, "info", "inbox.offer_priced", { itemId: o.itemId, detail: a ? `engine: ${a.action}, reservation ${a.reservation}` : "no engine answer: simple guide" });
     } catch (err) {
@@ -192,37 +195,34 @@ async function handleOffer(env: Env, o: Offer): Promise<string> {
       if (msg) (s.message = msg.slice(0, 500)), (drafted = true);
     }
   } catch (err) {
-    // No message: K can add one in the Inbox.
+    // No message: the owner can add one in the Inbox.
     await log(env, "warn", "inbox.offer_wording_failed", { itemId: o.itemId, err });
   }
   const what = s.action === "accept" ? "accept" : s.action === "decline" ? "decline" : `counter at £${Number(s.counterPrice).toFixed(2)}`;
+  const payload = {
+    itemTitle: o.itemTitle,
+    bestOfferId: o.bestOfferId,
+    buyer: o.buyer,
+    offerPrice: o.price,
+    listPrice: o.listPrice,
+    buyerMessage: o.buyerMessage,
+    expiresAt: o.expiresAt,
+    fullPrice: full,
+    floor,
+    action: s.action,
+    counterPrice: s.counterPrice,
+    message: s.message,
+    flags: s.flags,
+    drafted,
+    engine,
+  };
+  const parsed = briefFor({ kind: "best_offer_response", payload, reason: s.reason });
+  const brief = { ...parsed, market: market ?? parsed.market };
   const out = await proposeAndNotify(
     env,
-    {
-      kind: "best_offer_response",
-      itemId: o.itemId,
-      expiresAt: o.expiresAt,
-      payload: {
-        itemTitle: o.itemTitle,
-        bestOfferId: o.bestOfferId,
-        buyer: o.buyer,
-        offerPrice: o.price,
-        listPrice: o.listPrice,
-        buyerMessage: o.buyerMessage,
-        expiresAt: o.expiresAt,
-        fullPrice: full,
-        floor,
-        action: s.action,
-        counterPrice: s.counterPrice,
-        message: s.message,
-        flags: s.flags,
-        drafted,
-        engine,
-      },
-      reason: s.reason,
-    },
+    { kind: "best_offer_response", itemId: o.itemId, expiresAt: o.expiresAt, payload, reason: s.reason, brief },
     full ? `Full asking price £${o.price.toFixed(2)}: ${o.itemTitle}` : `Offer £${o.price.toFixed(2)}: ${o.itemTitle}`,
-    [`Suggested: ${what}.`, s.reason, ...s.flags.map((f) => `Note: ${f}`)].join("\n"),
+    briefText(brief, s.flags.map((f) => `Note: ${f}`)),
   );
   await log(env, "info", "inbox.offer_filed", { itemId: o.itemId, proposalId: out.proposalId, detail: `${what}${full ? ", full price" : ""}; ${out.status}` });
   return out.proposalId;
@@ -236,7 +236,7 @@ export const LEFT_PER_POLL = 1;
 /** The next n of a list, continuing where the last poll stopped. */
 const turn = <T>(all: T[], from: number, n: number): T[] => (all.length <= n ? all : Array.from({ length: n }, (_, i) => all[(from + i) % all.length]));
 
-/** Keeps one offer, and files a label when the next move is K's. Recorded before anything else can fail. */
+/** Keeps one offer, and files a label when the next move is the seller's. Recorded before anything else can fail. */
 async function takeOffer(env: Env, o: Offer, now: number): Promise<boolean> {
   const had = await env.store.messages.offer(o.bestOfferId);
   const latest = await env.store.listings.latest(o.itemId);
@@ -281,7 +281,7 @@ async function takeOffer(env: Env, o: Offer, now: number): Promise<boolean> {
   return !orphan;
 }
 
-/** An offer is over: its outcome is kept, and a label still waiting for K closes, saying why. */
+/** An offer is over: its outcome is kept, and a label still waiting for a decision closes, saying why. */
 async function closeOffer(env: Env, o: { bestOfferId: string; itemId: string; proposal_id: string | null }, outcome: string, now: number) {
   const label = o.proposal_id ? await env.store.proposals.get(o.proposal_id) : null;
   const byApp = label?.status === "applied" || label?.status === "applying";

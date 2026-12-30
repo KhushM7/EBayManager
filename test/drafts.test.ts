@@ -73,7 +73,7 @@ describe("drafts API", () => {
     expect((await call("/drafts")).status).toBe(401);
   });
 
-  it("creates a draft, stores photos without their location, serves them, and keeps K's title", async () => {
+  it("creates a draft, stores photos without their location, serves them, and keeps the seller's title", async () => {
     const d = (await (await call("/drafts", { json: {} })).json()) as any;
     expect(d).toMatchObject({ status: "open", photos: [] });
 

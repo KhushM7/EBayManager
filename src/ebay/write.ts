@@ -57,7 +57,7 @@ function thresholdsXml(t: unknown): string {
 
 /**
  * What a new price does to this listing's Best Offer thresholds, from eBay's own copy of the listing (GetItem, a
- * read) and K's floor. If eBay can't be read, nothing is sent with the price (as before), and eBay itself refuses
+ * read) and the floor. If eBay can't be read, nothing is sent with the price (as before), and eBay itself refuses
  * a change it can't make.
  */
 export async function priceThresholdPlan(env: Env, itemId: string, newPrice: number): Promise<ThresholdPlan> {
@@ -189,7 +189,7 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
       };
     }
     case "offer_to_watchers": {
-      // K's rule, enforced here: a small reminder discount only (WATCHER_OFFER), whatever the proposal says.
+      // The owner's rule, enforced here: a small reminder discount only (WATCHER_OFFER), whatever the proposal says.
       const percent = Number(a.percent);
       if (!(percent >= WATCHER_OFFER.minPercent && percent <= WATCHER_OFFER.maxPercent))
         throw new WriteRefused(`An offer to watchers must be ${WATCHER_OFFER.minPercent === WATCHER_OFFER.maxPercent ? WATCHER_OFFER.minPercent : `${WATCHER_OFFER.minPercent}% to ${WATCHER_OFFER.maxPercent}`}% off, not ${a.percent}%.`);
@@ -217,7 +217,7 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
 }
 
 /**
- * Asks eBay to check a new listing without creating it (VerifyAddFixedPriceItem), so K is never asked to
+ * Asks eBay to check a new listing without creating it (VerifyAddFixedPriceItem), so the owner is never asked to
  * approve a listing eBay will reject. Changes nothing on eBay, so it needs no approval. Throws eBay's errors.
  */
 export async function verifyNewListing(env: Env, payload: unknown): Promise<{ fees: number }> {
@@ -309,7 +309,7 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
       const keys = list.flatMap((x) => ("key" in x ? [x.key] : []));
       if (keys.length) {
         const up = await uploadPictures(env, p.id, keys);
-        // Never revise with fewer photos than K chose (Sandbox's picture service being down would do that).
+        // Never revise with fewer photos than were chosen (Sandbox's picture service being down would do that).
         if (up.sandboxDown || up.urls.length !== keys.length) throw new Error("eBay's picture service didn't take the new photos, so the listing wasn't changed");
         let n = 0;
         built = callFor({ ...p, payload: JSON.stringify({ ...a, photos: list.map((x) => ("key" in x ? { url: up.urls[n++] } : x)) }) });
@@ -367,7 +367,7 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
           await env.store.listings.putSpecs(itemId, title, Date.now(), JSON.stringify({ itemId, title, at: Date.now(), ...d.specs, dropped: 0, costUsd: 0 })).catch(() => null);
         }
       }
-      // What K does next in Seller Hub (Simple Delivery can't be set through the API): an Inbox to-do, not a write.
+      // What the seller does next in Seller Hub (Simple Delivery can't be set through the API): an Inbox to-do, not a write.
       const t = a.afterPublish;
       if (t && typeof t.code === "string" && typeof t.title === "string")
         await env.store.todos
@@ -457,7 +457,7 @@ async function applyPromotion(env: Env, proposalId: string, itemId: string, x: {
  * Each upload is in the audit log.
  *
  * Production uses the Media API (createImageFromFile): eBay retired Trading's UploadSiteHostedPictures there
- * (it answered "Resource not found" for K's first real listing, 2026-11-07, and its reference page is gone).
+ * (it answered "Resource not found" for the first real listing, and its reference page is gone).
  * eBay publishes no Media API host for Sandbox, so Sandbox keeps UploadSiteHostedPictures and its fallback.
  */
 async function uploadPictures(env: Env, proposalId: string, keys: string[]): Promise<{ urls: string[]; sandboxDown?: boolean }> {

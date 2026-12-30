@@ -17,7 +17,7 @@ const expiredTokens = () =>
   env.store.kv.saveEbayTokens({ access_token: "old", access_expires_at: Date.now() - 1000, refresh_token: "r", refresh_expires_at: Date.now() + 1e9, scopes: "s" });
 
 describe("outside services", () => {
-  it("a revoked eBay sign-in (invalid_grant) asks K to reconnect at once, and clears when eBay accepts it again", async () => {
+  it("a revoked eBay sign-in (invalid_grant) asks the owner to reconnect at once, and clears when eBay accepts it again", async () => {
     await expiredTokens();
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"invalid_grant","error_description":"the provided authorization refresh token is invalid"}', { status: 400 })));
     await expect(userToken(env)).rejects.toThrow(/invalid_grant/);
@@ -33,7 +33,7 @@ describe("outside services", () => {
     // Checked again with nothing changed: no second to-do or notification.
     expect(await checkServices(env)).toBe("1 down");
 
-    // K reconnects: the next refresh works, and the to-do resolves.
+    // The owner reconnects: the next refresh works, and the to-do resolves.
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ access_token: "new", expires_in: 7200 })));
     expect(await userToken(env)).toBe("new");
     expect(await ebayNeedsReconnect(env)).toBe(false);

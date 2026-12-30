@@ -24,7 +24,7 @@ export interface Flag {
 const DAY = 86_400_000;
 
 export function healthFlags(l: ListingFacts, now = Date.now()): Flag[] {
-  // Leave alone anything K is already deciding on, or that was just changed.
+  // Leave alone anything already being decided on, or that was just changed.
   if (l.pendingProposals > 0) return [];
   if (l.lastPriceChangeAt && now - l.lastPriceChangeAt < MIN_DAYS_BETWEEN_PRICE_CHANGES * DAY) return [];
 

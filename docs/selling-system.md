@@ -195,10 +195,9 @@ has no API for it. Every item at every tier must still leave the owner at or abo
 under £20 in all isn't worth a discount. When the running group sells down or stops being worth it, or brings no
 order of several items in four weeks, the app suggests swapping to the next best group or switching bundle discounts
 off. Orders confirm the setting on eBay, the steps link straight to eBay's page and name only what changes, and a
-new listing is asked about as it goes live. A **combined postage rule** goes with it (so two items don't pay postage
-twice): the app reads the rules nightly and proposes one for approval when it's missing or poor. Approving it sets
-only the shop's rule; the owner puts it on listings in Seller Hub, because Simple Delivery listings read as flat Royal
-Mail postage through eBay's API and the app must never write that back.
+new listing is asked about as it goes live. The app sets no combined postage rule: almost every listing is on eBay
+Simple Delivery, which eBay combines in one checkout by itself (its help lists Simple Delivery items as not eligible
+for combined postage rules), and the two that aren't are large items.
 
 ### The whole loop
 
@@ -242,7 +241,7 @@ says so. File paths are relative to the repository root.
 | Rule | Value | Where |
 | --- | --- | --- |
 | Every change to eBay is a proposal a person approves | Always | `src/ebay/write.ts` (`ebayWrite`) |
-| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote`, `photos`, `combined_postage` | `src/rules.ts` (`LOCKED_KINDS`) |
+| Kinds that can never be auto-applied, whatever any setting says | `price`, `message`, `new_message`, `best_offer_response`, `offer_to_watchers`, `create_listing`, `end_listing`, `policy`, `promote`, `photos` | `src/rules.ts` (`LOCKED_KINDS`) |
 | A person's own photo edit to a live listing | Filed and approved by the same tap; only the photos are sent | `src/listingphotos.ts` |
 | A pending proposal, and its signed approval links, expire after | 7 days | `src/rules.ts` (`PROPOSAL_TTL_DAYS`) |
 | One pending price, edit or ad proposal per listing; a newer one replaces the older | Always | `src/proposals.ts` |
@@ -410,7 +409,6 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | The manual step | A link straight to eBay's Bundle discounts page; only the listings to select or unselect once the app knows eBay's exclude list | `src/bundles.ts` (`BUNDLE_URL`, `guide`) |
 | A new listing while a group runs | Asked at once (Inbox to-do): exclude it, or keep it in and add it to the group | `src/bundles.ts` (`bundleNewListing`) |
 | Is it set on eBay? | A multi-item order from the group with a discount confirms it; such orders without one after "I've done this" (a day's grace) file a to-do | `src/bundles.ts` (`bundleEvidence`) |
-| Combined postage rule | Each extra item posts free when typical postage is £4 or less, else a quarter of it to the 50p, at most £2.50; a rule within 50p of that is kept; at most £20 an item (gate). Only the account's rule is set; listings are never revised for it (Simple Delivery reads as flat Royal Mail through the API) and the owner attaches it in Seller Hub from a to-do; one proposal per 30 days after a decision | `src/combinedpostage.ts`, `src/ebay/write.ts` (`combinedPlan`) |
 | A dismissed group | Stays dismissed for a year | `src/bundles.ts` |
 | "Not now" | Waits two weeks | `src/bundles.ts` |
 | Worth splitting a bundle | Its parts come to at least 15% + £5 more apart (less £1 a listing) | `src/bundles.ts` |

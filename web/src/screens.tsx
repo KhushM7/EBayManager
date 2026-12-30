@@ -52,7 +52,6 @@ const KIND: Record<string, { label: string; Icon: (p: { size?: number }) => any;
   promote: { label: "Promotion", Icon: Icons.chart, tone: "text-blue bg-blue-soft" },
   offer_to_watchers: { label: "Offer to watchers", Icon: Icons.tag, tone: "text-yellow bg-yellow-soft" },
   policy: { label: "Return policy", Icon: Icons.truck, tone: "text-muted bg-surface-3" },
-  combined_postage: { label: "Combined postage", Icon: Icons.truck, tone: "text-blue bg-blue-soft" },
 };
 const kindOf = (k: string) => KIND[k] ?? { label: k.replace(/_/g, " "), Icon: Icons.sparkles, tone: "text-muted bg-surface-3" };
 

@@ -2,8 +2,7 @@ import type { Env } from "../env";
 import type { Proposal } from "../proposals";
 import { PROMOTION_RATE, RETURNS, WATCHER_OFFER } from "../rules";
 import { EbayCallError, esc, getItem, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
-import { getCampaigns, getCombinedShippingRules, getPromotedListings, type CombinedPostageRules } from "./sell";
-import type { TodoInput } from "../store";
+import { getCampaigns, getPromotedListings } from "./sell";
 import { ebayHosts } from "./hosts";
 import { isEbayPictureUrl } from "./pictures";
 import { structure } from "./inbox";
@@ -33,110 +32,7 @@ interface WriteCall {
   rest?: { method: "POST"; path: string; body: unknown };
   /** A Promoted Listings change: several REST calls, worked out when applied (applyPromotion). */
   promote?: { action: "promote" | "lower" | "end"; rate: number | null };
-  /** The account's combined postage rule: worked out when applied (applyCombinedPostage). */
-  combined?: CombinedPostagePlan;
 }
-
-// --- Combined postage (src/combinedpostage.ts files the proposal; this applies it) ---
-
-/** Where the app keeps the combined postage rule it set (kv). */
-export const COMBINED_POSTAGE_KEY = "combined_postage";
-
-export interface CombinedPostageState {
-  ruleId: string | null;
-  ruleType: string | null;
-  value: number | null;
-  at: number | null;
-}
-
-/** The flat rule types the app may set: what each extra item adds, or takes off, the postage. */
-export const COMBINED_RULE_TYPES = ["EACH_ADDITIONAL_AMOUNT", "EACH_ADDITIONAL_AMOUNT_OFF", "EACH_ADDITIONAL_PERCENT_OFF"] as const;
-export type CombinedRuleType = (typeof COMBINED_RULE_TYPES)[number];
-/** The most a rule may add or take off for each extra item, in pounds; a percentage is 0 to 100. */
-export const COMBINED_MAX_AMOUNT = 20;
-export const COMBINED_RULE_NAME = "EbayManager combined postage";
-
-export interface CombinedPostagePlan {
-  action: "create" | "update";
-  ruleId: string | null;
-  ruleType: CombinedRuleType;
-  value: number;
-  duration: string | null;
-  itemIds: string[];
-}
-
-/** The payload's plan, checked: the gate refuses anything outside the owner's limits whatever the proposal says. */
-export function combinedPlan(a: any): CombinedPostagePlan {
-  // Only the account's rule: the gate never changes a listing's postage for it (see attachTodo).
-  const action = a?.action === "create" || a?.action === "update" ? a.action : null;
-  if (!action) throw new WriteRefused(`Unknown combined postage action ${a?.action}`);
-  const ruleType = COMBINED_RULE_TYPES.find((t) => t === a.ruleType);
-  if (!ruleType) throw new WriteRefused(`A combined postage rule must be one of ${COMBINED_RULE_TYPES.join(", ")}, not ${a.ruleType}.`);
-  const value = Number(a.value);
-  const max = ruleType === "EACH_ADDITIONAL_PERCENT_OFF" ? 100 : COMBINED_MAX_AMOUNT;
-  if (!(Number.isFinite(value) && value >= 0 && value <= max)) throw new WriteRefused(`A combined postage rule's figure must be 0 to ${max}, not ${a.value}.`);
-  const ruleId = a.ruleId == null || a.ruleId === "" ? null : String(a.ruleId);
-  if (ruleId != null && !/^[\w-]{1,40}$/.test(ruleId)) throw new WriteRefused("That isn't an eBay rule id.");
-  if (action === "update" && !ruleId) throw new WriteRefused("Changing a combined postage rule needs its eBay id.");
-  const itemIds: string[] = Array.isArray(a.itemIds) ? a.itemIds.map(String) : [];
-  if (itemIds.length > 100 || itemIds.some((id) => !/^\d{9,15}$/.test(id))) throw new WriteRefused("A combined postage change names at most 100 listings, by eBay item number.");
-  const duration = typeof a.duration === "string" && /^(DAYS_\d{1,2}|INELIGIBLE)$/.test(a.duration) ? a.duration : null;
-  return { action, ruleId, ruleType, value: Math.round(value * 100) / 100, duration, itemIds };
-}
-
-const ruleFigure = (type: CombinedRuleType, value: number) =>
-  type === "EACH_ADDITIONAL_PERCENT_OFF"
-    ? { eachAdditionalPercentOffShippingCost: value }
-    : { [type === "EACH_ADDITIONAL_AMOUNT" ? "eachAdditionalAmount" : "eachAdditionalAmountOffShippingCost"]: { currency: "GBP", value: value.toFixed(2) } };
-
-/** The body of createFlatShippingRules or updateFlatShippingRules (Account API v2) for one rule. */
-export function flatRuleBody(x: CombinedPostagePlan) {
-  return {
-    ...(x.duration ? { combinedDuration: x.duration } : {}),
-    flatShippingRule: {
-      combinedShippingRuleType: x.ruleType,
-      combinedShippingRules: [{ ...(x.action === "update" ? { combinedShippingRuleId: x.ruleId } : {}), combinedShippingRuleName: COMBINED_RULE_NAME, ...ruleFigure(x.ruleType, x.value) }],
-    },
-  };
-}
-
-/** The rule eBay made: by the app's name, else the one with this type and figure. */
-export function findRule(rules: CombinedPostageRules, x: Pick<CombinedPostagePlan, "ruleType" | "value">): string | null {
-  if (rules.flatType && rules.flatType !== x.ruleType) return null;
-  const figure = (r: CombinedPostageRules["flat"][number]) => (x.ruleType === "EACH_ADDITIONAL_AMOUNT" ? r.eachAdditional : x.ruleType === "EACH_ADDITIONAL_AMOUNT_OFF" ? r.amountOff : r.percentOff);
-  const same = rules.flat.filter((r) => figure(r) != null && Math.abs(figure(r)! - x.value) < 0.005);
-  return (same.find((r) => r.name === COMBINED_RULE_NAME) ?? same[same.length - 1])?.id ?? null;
-}
-
-/** The Inbox to-do that lists the listings to put the rule on by hand, in Seller Hub; null with none. */
-export function attachTodo(ruleWords: string, listings: { itemId: string; title: string }[]): TodoInput | null {
-  if (!listings.length) return null;
-  return {
-    code: COMBINED_BY_HAND,
-    kind: "you",
-    itemId: null,
-    itemTitle: null,
-    subject: "combined_postage",
-    title: `Put the combined postage rule on ${listings.length} ${listings.length === 1 ? "listing" : "listings"}`,
-    detail: [
-      `The shop's combined postage rule (${ruleWords}) is set on eBay. eBay applies it only to listings that have it, and the app never changes a listing's postage itself: a Simple Delivery listing reads as flat Royal Mail postage through eBay's API, so sending that back would undo Simple Delivery. Put it on:`,
-      ...listings.slice(0, 30).map((l) => `- ${l.title}`),
-      listings.length > 30 ? `- and ${listings.length - 30} more` : "",
-      "In Seller Hub, open each listing and choose Edit. Under Postage, find Combined postage and choose the rule, then save. A listing on a postage policy: open Business policies, edit the policy, tick the rule under Combined postage discounts and save.",
-      "Simple Delivery listings may not offer combined postage: check one in Seller Hub first. If the option isn't there, those listings can't take the rule. Tap Done when you've set what you can.",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    // Dismissed, it stays dismissed until the rule changes.
-    fingerprint: ruleWords,
-  };
-}
-
-/** The listing's combined postage rule as eBay reports it, or null (eBay shows 0 for none). */
-export const listingRuleId = (item: any): string | null => {
-  const v = item?.ShippingDetails?.ShippingDiscountProfileID;
-  return v == null || String(v) === "0" || String(v) === "" ? null : String(v);
-};
 
 /** The app's own Promoted Listings campaign: general (cost per sale), one for every listing it promotes. */
 export const CAMPAIGN_NAME = "EBayManager general";
@@ -315,10 +211,6 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
         throw new WriteRefused(`An ad rate must be ${PROMOTION_RATE.min}% to ${PROMOTION_RATE.max}%, not ${a.rate}%.`);
       return { call: "promote", xml: JSON.stringify({ action, rate, listingId: p.item_id }), promote: { action, rate } };
     }
-    case "combined_postage": {
-      const plan = combinedPlan(a);
-      return { call: "combinedPostage", xml: JSON.stringify(plan), combined: plan };
-    }
     default:
       throw new WriteRefused(`Applying ${p.kind} is not built yet`);
   }
@@ -435,7 +327,6 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
       }
     }
     if (built.promote) return await applyPromotion(env, p.id, p.item_id!, built.promote);
-    if (built.combined) return await applyCombinedPostage(env, p.id, built.combined);
     if (built.rest) {
       const res = await restWrite(env, built.rest.method, built.rest.path, built.rest.body);
       await audit(env, p.id, built.call, built.xml, "applied", JSON.stringify(res.body).slice(0, 4000));
@@ -487,7 +378,7 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
   } catch (e) {
     // A promotion's own calls are already in the log, each with its outcome.
     if (["best_offer_response", "message", "new_message"].includes(p.kind)) await log(env, "error", "inbox.send_failed", { itemId: p.item_id ?? undefined, proposalId: p.id, detail: built.call, err: e });
-    if (!built.promote && !built.combined) await audit(env, p.id, built.call, built.rest ? `${built.rest.method} ${built.rest.path} ${built.xml}` : built.xml, "failed", failure(e));
+    if (!built.promote) await audit(env, p.id, built.call, built.rest ? `${built.rest.method} ${built.rest.path} ${built.xml}` : built.xml, "failed", failure(e));
     throw e;
   }
 }
@@ -557,51 +448,6 @@ async function applyPromotion(env: Env, proposalId: string, itemId: string, x: {
   }
   await send("createAdByListingId", "POST", `${base}/${encodeURIComponent(campaignId)}/ad`, { listingId: itemId, bidPercentage: bid });
   return `Promoted at ${x.rate}% in "${CAMPAIGN_NAME}"`;
-}
-
-/** The to-do listing the listings to put the combined postage rule on by hand. */
-export const COMBINED_BY_HAND = "combined_postage_by_hand";
-
-/** The rule in words, for labels and to-dos. */
-export const combinedWords = (x: { ruleType: string; value: number }) =>
-  x.ruleType === "EACH_ADDITIONAL_AMOUNT" ? `each extra item adds £${x.value.toFixed(2)}` : x.ruleType === "EACH_ADDITIONAL_AMOUNT_OFF" ? `£${x.value.toFixed(2)} off the postage for each extra item` : `${x.value}% off the postage for each extra item`;
-
-/**
- * Applies an approved `combined_postage` proposal, only after the gate's claim: the account's flat rule is made or
- * changed (Account API v2) and, when made, its id read back. That is all it sends. It never revises a listing: a
- * Simple Delivery listing reads through eBay's API as flat Royal Mail postage, so sending that postage back would
- * silently replace Simple Delivery. Putting the rule on listings is the owner's, in Seller Hub: one Inbox to-do lists
- * them. Each call is in the audit log.
- */
-async function applyCombinedPostage(env: Env, proposalId: string, x: CombinedPostagePlan): Promise<string> {
-  const send = async (call: string, path: string, body: unknown) => {
-    try {
-      const res = await restWrite(env, "POST", path, body);
-      await audit(env, proposalId, call, `POST ${path} ${JSON.stringify(body)}`, "applied", `HTTP ${res.status} ${JSON.stringify(res.body).slice(0, 2000)}`);
-    } catch (e) {
-      await audit(env, proposalId, call, `POST ${path} ${JSON.stringify(body)}`, "failed", failure(e));
-      throw e;
-    }
-  };
-  const base = "/sell/account/v2/combined_shipping_rules";
-  const words = combinedWords(x);
-  let ruleId = x.ruleId;
-  let done: string;
-  if (x.action === "create") {
-    await send("createFlatShippingRules", `${base}/create_flat_shipping_rules`, flatRuleBody(x));
-    // eBay answers 204 with no id: read the rules back to find the one just made (kept for the next change).
-    const rules = await getCombinedShippingRules(env).catch(swallow(env, "postage.combined_readback_failed", { proposalId }));
-    ruleId = rules ? findRule(rules, x) : null;
-    done = `Combined postage rule made: ${words}`;
-  } else {
-    await send("updateFlatShippingRules", `${base}/update_flat_shipping_rules`, flatRuleBody(x));
-    done = `Combined postage rule changed: ${words}`;
-  }
-  await env.store.kv.setJson(COMBINED_POSTAGE_KEY, { ruleId, ruleType: x.ruleType, value: x.value, at: Date.now() } satisfies CombinedPostageState);
-  const titles = new Map(((await env.store.listings.latestSet().catch(() => null)) ?? []).map((l) => [l.item_id, l.title]));
-  const todo = attachTodo(words, x.itemIds.map((itemId) => ({ itemId, title: titles.get(itemId) ?? itemId })));
-  await env.store.todos.sync("postage", { codes: [COMBINED_BY_HAND] }, todo ? [todo] : [], Date.now()).catch(swallow(env, "postage.combined_todo_failed", { proposalId }));
-  return `${done}${todo ? `. Put it on the listings in Seller Hub: the Inbox lists ${x.itemIds.length === 1 ? "the one" : `all ${x.itemIds.length}`}` : ""}`;
 }
 
 /**

@@ -84,17 +84,8 @@ describe("write gate is the only path to eBay writes", () => {
     for (const v of named) expect(allowed.has(v), v).toBe(true);
   });
 
-  it("a combined_postage approval never writes a listing's postage (Simple Delivery reads as flat Royal Mail)", () => {
-    const src = readFileSync("src/ebay/write.ts", "utf8");
-    const start = src.indexOf("async function applyCombinedPostage(");
-    const body = src.slice(start, src.indexOf("\n}\n", start));
-    expect(start).toBeGreaterThan(0);
-    expect(body).not.toMatch(/tradingRequest|ReviseFixedPriceItem|ShippingDetails|ShippingDiscountProfileID/);
-    expect(filesMatching(/ShippingDiscountProfileID>/)).toEqual([]);
-  });
-
   it("prices, messages, offers and promotion are locked to approval", () => {
-    for (const k of ["price", "message", "new_message", "best_offer_response", "offer_to_watchers", "create_listing", "end_listing", "policy", "promote", "combined_postage"])
+    for (const k of ["price", "message", "new_message", "best_offer_response", "offer_to_watchers", "create_listing", "end_listing", "policy", "promote"])
       expect(LOCKED_KINDS).toContain(k);
   });
 });

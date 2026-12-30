@@ -120,7 +120,6 @@ const PAYLOAD_FIELDS: Record<string, string[]> = {
   offer_to_watchers: ["percent", "price", "offerPrice", "watchers"],
   create_listing: ["title", "price"],
   best_offer_response: ["offerPrice", "listPrice", "action", "counterPrice"],
-  combined_postage: ["action", "ruleType", "value", "medianPostage"],
 };
 /** Kinds whose reason is written about a buyer's message, so it stays in the app. */
 const BUYER_KINDS = new Set(["message", "new_message", "best_offer_response"]);
@@ -136,7 +135,6 @@ const KIND_WORDS: Record<string, string> = {
   message: "Reply to a buyer",
   best_offer_response: "Answer to a Best Offer",
   policy: "Policy change",
-  combined_postage: "Combined postage",
 };
 /** How a proposal ended, for the approval funnel. */
 const OUTCOME: Record<string, string> = {

@@ -21,7 +21,6 @@ suggestions). A proposal changes eBay only after someone approves it, and only t
 | `end_listing` | End a listing early | Trading `EndFixedPriceItem` | No builder yet: can be approved but waits |
 | `relist` | Relist an ended, unsold item | Trading `RelistFixedPriceItem` | No builder yet |
 | `policy` | A return, postage or payment business policy | Account API | No builder yet |
-| `combined_postage` | The shop's flat combined postage rule (made or changed: at most £20 for each extra item, or a percentage off). Never a listing's postage: an Inbox to-do lists the listings for the owner to put the rule on in Seller Hub (Simple Delivery listings report flat Royal Mail through the API, so the app must not write their postage) | Account v2 `createFlatShippingRules` or `updateFlatShippingRules`, then `getCombinedShippingRules` to read its id | Yes |
 
 Every kind except `revise` and `relist` is in `LOCKED_KINDS` (`src/rules.ts`): it can never be applied without a
 person's tap, whatever any setting says. Changing that list needs a code change and a deploy. There is no

@@ -384,3 +384,14 @@ describe("retiring a group that isn't working", () => {
     expect(dropGone(s, map([games[0], games[1]]))).toBe(false);
   });
 });
+
+describe("an order's discount", () => {
+  it("comes from eBay's discounted cost, else its promotions, and is unknown when eBay says neither", async () => {
+    const { toOrder } = await import("../src/ebay/sell");
+    const o = (li: any) => toOrder({ orderId: "1", creationDate: "2026-12-01T00:00:00Z", lineItems: [{ legacyItemId: "9", title: "x", quantity: 1, lineItemCost: { value: "10.00" }, ...li }] }).items[0];
+    expect(o({ discountedLineItemCost: { value: "9.00" }, appliedPromotions: [] }).discount).toBe(1);
+    expect(o({ appliedPromotions: [{ discountAmount: { value: "0.50" } }] }).discount).toBe(0.5);
+    expect(o({ appliedPromotions: [] }).discount).toBe(0);
+    expect(o({}).discount).toBeUndefined();
+  });
+});

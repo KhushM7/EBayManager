@@ -26,9 +26,7 @@ export type ProposalKind =
   | "message"
   | "new_message"
   | "best_offer_response"
-  | "policy"
-  /** The shop's combined postage rule, and the listings it goes on (src/combinedpostage.ts). */
-  | "combined_postage";
+  | "policy";
 
 const SUPERSEDING_KINDS: ProposalKind[] = ["price", "revise", "promote"];
 
@@ -208,7 +206,6 @@ const KIND_WORDS: Record<string, string> = {
   message: "the reply",
   new_message: "the message",
   best_offer_response: "the offer answer",
-  combined_postage: "the combined postage change",
 };
 const failedCode = (kind: string) => `ebay_refused_${kind}`;
 

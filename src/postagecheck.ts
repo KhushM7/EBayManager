@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { getActiveListings, getItem, type ActiveListing } from "./ebay/trading";
-import { swallow } from "./log";
+import { log, swallow } from "./log";
 import { simpleDeliveryTodo } from "./newlisting";
 import { push } from "./notify";
 import { postageOf } from "./pricing/engine";
@@ -186,6 +186,14 @@ export interface ListedPostage {
   /** eBay's postage settings: a confirmation is kept only while these stay the same. */
   fingerprint: string;
   collectionOnly: boolean;
+}
+
+/** The postage fields of a GetItem reply, compact, for the log: no buyer or address data is in them. */
+export function postageShape(item: any): string {
+  const sd = item?.ShippingDetails ?? {};
+  const options = list<any>(sd.ShippingServiceOptions).map((o) => `${o?.ShippingService ?? "?"} ${o?.ShippingServiceCost?.["#text"] ?? o?.ShippingServiceCost ?? ""}`.trim());
+  const pick = (o: any) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("@_")).map(([k, v]) => [k, typeof v === "object" ? ((v as any)?.["#text"] ?? JSON.stringify(v)) : v])) : o ?? null);
+  return JSON.stringify({ type: sd.ShippingType ?? null, services: options, package: pick(item?.ShippingPackageDetails), calculated: pick(sd.CalculatedShippingRate), profile: item?.SellerProfiles?.SellerShippingProfile?.ShippingProfileName ?? null }).slice(0, 900);
 }
 
 /** The postage size a listing is set to, from a GetItem reply. */
@@ -391,6 +399,10 @@ export async function checkPostageItems(env: Env, items: any[], now = Date.now()
     const state = await env.store.listings.getPostage(itemId);
     const draft = drafts.get(itemId) ?? null;
     const listed = listedPostage(item);
+    // When eBay's postage settings for a listing first appear or change, what eBay sent is logged, so a switch made
+    // in Seller Hub (Simple Delivery, whose fields aren't documented for the API) can be seen in the logs.
+    if (state?.listed_fingerprint !== listed.fingerprint)
+      await log(env, "info", "postage.settings", { itemId, detail: `${listed.label}; eBay sent ${postageShape(item)}` });
     const confirmed = !listed.tier && state?.confirmed_listed?.fingerprint === listed.fingerprint && isTier(state.confirmed_listed.tier) ? state.confirmed_listed.tier : null;
     const listedTier = listed.tier ?? confirmed;
     const size = await neededSize(env, item, state, draft);

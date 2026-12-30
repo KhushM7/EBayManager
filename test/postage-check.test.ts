@@ -17,6 +17,7 @@ import {
   sizeFromSpecifics,
   weightKgOf,
   type PostageFacts,
+  postageShape,
 } from "../src/postagecheck";
 import { withEbayTokens } from "./fixtures";
 
@@ -280,5 +281,17 @@ describe("the to-do in the Inbox", () => {
     // eBay's postage settings change: the confirmation no longer counts.
     await checkPostageItems(env, [item({ cost: 2.5 })], Date.now() + 60_000);
     expect((await env.store.todos.get(todo.id))!.status).toBe("open");
+  });
+});
+
+describe("postageShape", () => {
+  it("keeps only the postage fields eBay sent, compactly", () => {
+    const shape = JSON.parse(
+      postageShape({
+        ShippingDetails: { ShippingType: "Flat", ShippingServiceOptions: [{ ShippingService: "UK_RoyalMailSecondClassStandard", ShippingServiceCost: { "#text": 3, "@_currencyID": "GBP" } }] },
+        ShippingPackageDetails: { ShippingPackage: "PackageThickEnvelope", WeightMajor: { "#text": 1, "@_unit": "kg" } },
+      }),
+    );
+    expect(shape).toEqual({ type: "Flat", services: ["UK_RoyalMailSecondClassStandard 3"], package: { ShippingPackage: "PackageThickEnvelope", WeightMajor: 1 }, calculated: null, profile: null });
   });
 });

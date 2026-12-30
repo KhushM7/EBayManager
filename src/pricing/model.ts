@@ -11,7 +11,7 @@ export interface MarketSale {
   at: number;
   /** An accepted Best Offer whose real price is known. */
   bestOffer?: boolean;
-  /** Evidence weight: 1 for an exact match, less for a close match (already adjusted to K's item). */
+  /** Evidence weight: 1 for an exact match, less for a close match (already adjusted to the seller's item). */
   weight?: number;
 }
 
@@ -107,7 +107,7 @@ export interface MarketState {
   /** Typical days for a dip to recover, from this product's own history; null if it never recovered. */
   recoveryDays: number | null;
   regime: Regime;
-  /** One line for K. */
+  /** One line for the owner. */
   why: string;
 }
 
@@ -240,14 +240,14 @@ export function pastRecovery(points: { at: number; v: number }[], level: number 
 export interface SaleParams {
   /** Price sensitivity as a fraction of the market price: how much cheaper doubles the odds. */
   tau: number;
-  /** K's conversion relative to an average seller (1 = average). */
+  /** The seller's conversion relative to an average seller (1 = average). */
   alpha: number;
 }
 
 export const DEFAULT_PARAMS: SaleParams = { tau: 0.08, alpha: 1 };
 
 /**
- * Chance per day of selling at total price p. K gets a fair share of demand among `supply` competitors, more
+ * Chance per day of selling at total price p. The seller gets a fair share of demand among `supply` competitors, more
  * when cheaper than the market price m, less when dearer (a logistic in the relative price).
  */
 export function hazard(p: number, m: number, demandPerDay: number, supply: number, params: SaleParams = DEFAULT_PARAMS): number {
@@ -261,16 +261,16 @@ export const daysToSell = (h: number) => (h > 0 ? 1 / h : Infinity);
 
 export { MAX_DAYS, reliableDays };
 
-/** A wait for K to read: estimates past a year mean the model has too little demand to go on, so none is given. */
+/** A wait for people to read: estimates past a year mean the model has too little demand to go on, so none is given. */
 export const daysText = (d: number | null | undefined) =>
   d == null || !Number.isFinite(d) || d > MAX_DAYS ? "no reliable estimate (over a year at today's demand)" : d <= 1 ? "about a day" : `about ${Math.round(d)} days`;
 
-/** How many listings compete, for K: close matches count part of one, so it's rounded. */
+/** How many listings compete, for people to read: close matches count part of one, so it's rounded. */
 export const listed = (supply: number) => (Number.isInteger(supply) ? String(supply) : supply < 10 ? supply.toFixed(1) : String(Math.round(supply)));
 export const chanceWithin = (h: number, days: number) => 1 - Math.exp(-h * days);
 
 export interface Costs {
-  /** Postage K charges the buyer (part of the total). */
+  /** Postage the seller charges the buyer (part of the total). */
   postage: number;
   /** Final value fee as a fraction of the total (0 for UK private sellers). */
   feeRate?: number;
@@ -284,7 +284,7 @@ export interface Costs {
   discountPerDay?: number;
 }
 
-/** What K keeps from a sale at total price p, before K's own postage cost (which postage charged covers). */
+/** What the seller keeps from a sale at total price p, before their own postage cost (which postage charged covers). */
 export function net(p: number, c: Costs): number {
   return p - p * ((c.feeRate ?? 0) + (c.adRate ?? 0)) - (c.feeFixed ?? 0) - c.postage;
 }
@@ -296,11 +296,11 @@ export function value(p: number, h: number, c: Costs): number {
   return (h * net(p, c) - hold) / (h + delta);
 }
 
-/** "own": K set the price (no sales to price from); the engine reports it and never changes it. */
+/** "own": the seller set the price (no sales to price from); the engine reports it and never changes it. */
 export type Strategy = "compete" | "hold" | "clear" | "ask" | "own";
 
 /**
- * Where a price sits among the evidence, as counts K can check on eBay (K, 2026-11-15: these replace the
+ * Where a price sits among the evidence, as counts anyone can check on eBay (these replace the
  * "days to sell" estimate on screen, which came from the sale model and was far from reliable).
  */
 export interface Position {
@@ -316,7 +316,7 @@ export interface PriceOption {
   /** Total the buyer pays. */
   total: number;
   position?: Position;
-  /** Item price K lists (total - postage). */
+  /** Item price the seller lists (total - postage). */
   price: number;
   /** Null when there's no reliable estimate (over MAX_DAYS): then expectedValue isn't to be relied on either. */
   daysToSell: number | null;
@@ -332,6 +332,8 @@ export interface Decision {
   total: number | null;
   options: PriceOption[];
   why: string;
+  /** The market in one short line for the Inbox ("60 sold in this condition at £1.77–£75.00; …"), when known. */
+  market?: string;
   /** 0 to 1. */
   confidence: number;
   question?: string;
@@ -343,7 +345,7 @@ export interface DecideInput {
   market: MarketState;
   costs: Costs;
   params?: SaleParams;
-  /** K's floor, item price. */
+  /** The floor, item price. */
   floor?: number | null;
   /** Current item price, for the step guardrail. */
   current?: number | null;
@@ -354,7 +356,7 @@ export interface DecideInput {
   /**
    * Spares or repair with one known, simple fault and everything else stated working (Claude's reading of the
    * listing). Such an item is better than the typical spares listing, whose faults are unknown, so it's priced
-   * at the middle of spares sales instead of the cheaper end (K, 2026-11-05).
+   * at the middle of spares sales instead of the cheaper end.
    */
   minorFault?: boolean;
   /** Same-condition sales and listings, for the seller's rule (sellerTarget). */
@@ -424,9 +426,9 @@ export function endPrice(x: number, strategy: Strategy): number {
   return charmPrice(x);
 }
 
-// --- The seller's rule (K, 2026-11-06) ---
+// --- The seller's rule ---
 //
-// How K prices, and the engine's anchor for an ordinary sale:
+// How the seller prices, and the engine's anchor for an ordinary sale:
 // 1. What buyers pay comes from sales in the same condition only. Close or different-condition matches (a used
 //    sale against an unused item) count only when there's nothing else.
 // 2. With few such sales the value is their middle (two sales at £28 and £37: about £33); with many, the recent
@@ -451,7 +453,7 @@ export interface SellerEvidence {
   active: number[];
   /**
    * "adjusted": there was nothing in the same condition, so these are close or different-condition comparables
-   * (new ones against a used item, say), each already brought to K's item by its factor. The price then needs a
+   * (new ones against a used item, say), each already brought to the seller's item by its factor. The price then needs a
    * person's eye, so the text says so and the confidence is lowered.
    */
   soldBasis?: "same" | "adjusted";
@@ -473,10 +475,12 @@ export interface SellerTarget {
   /** The reason, written for the price actually listed (an item price), so the text and the price always agree. */
   explain: (price: number) => string;
   why: string;
+  /** The same evidence in one short line, for the Inbox (src/brief.ts). */
+  market: string;
 }
 
 /**
- * `postage` only shapes the text: K reads item prices (the buyer pays postage on top), so every amount in the
+ * `postage` only shapes the text: the seller reads item prices (the buyer pays postage on top), so every amount in the
  * reason is the comparable's total less the postage this item is priced with.
  */
 export function sellerTarget(ev: SellerEvidence, mk: MarketState, postage = 0): SellerTarget | null {
@@ -512,22 +516,27 @@ export function sellerTarget(ev: SellerEvidence, mk: MarketState, postage = 0): 
   const adjustedText = adjusted
     ? ` Nothing ${ev.soldBasis === "adjusted" && ev.activeBasis === "adjusted" ? "sold or listed" : ev.soldBasis === "adjusted" ? "sold" : "listed"} in the same condition, so ${ev.soldBasis === "adjusted" && ev.activeBasis === "adjusted" ? "those prices are" : ev.soldBasis === "adjusted" ? "the sale prices are" : "the listing prices are"} adjusted for this item's condition: check the figures below and set your own price if the adjustment looks wrong.`
     : "";
-  const done = (t: Omit<SellerTarget, "why" | "explain">, explain: (price: number) => string): SellerTarget => ({ ...t, explain: (p) => explain(p) + ignoredText + adjustedText, why: explain(Math.max(0, t.total - postage)) + ignoredText + adjustedText });
+  const soldShort = sold.length ? `${sold.length} sold ${ev.soldBasis === "adjusted" ? "(close or different condition)" : "in this condition"} at ${sold.length === 1 ? gbp(sold[0]) : `${gbp(low!)}–${gbp(high!)}`}` : "";
+  const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
+  const done = (t: Omit<SellerTarget, "why" | "explain" | "market">, explain: (price: number) => string, market: string): SellerTarget => ({ ...t, explain: (p) => explain(p) + ignoredText + adjustedText, why: explain(Math.max(0, t.total - postage)) + ignoredText + adjustedText, market: cap(market) });
   const at = (p: number) => `£${p.toFixed(2)}`;
 
   if (cheapest != null) {
     const under = cheapest - undercut(cheapest);
     if (floor != null && under < floor)
       return done({ total: r2(floor), value, low, high, cheapest, floor, basis: "lowest_sale" }, (p) =>
-        `Buyers paid: ${salesText}. The cheapest listing (${gbp(cheapest)}) is below ${sold.length < FEW_SALES ? "the lowest of those" : "the cheaper end of those"}${sold.length < FEW_SALES ? "" : ` (${gbp(floor!)})`}, so this holds at ${at(p)} rather than chasing it down.`);
+        `Buyers paid: ${salesText}. The cheapest listing (${gbp(cheapest)}) is below ${sold.length < FEW_SALES ? "the lowest of those" : "the cheaper end of those"}${sold.length < FEW_SALES ? "" : ` (${gbp(floor!)})`}, so this holds at ${at(p)} rather than chasing it down.`,
+        `${soldShort}${sold.length < FEW_SALES ? "" : `, most from ${gbp(floor!)}`}; cheapest live listing ${gbp(cheapest)} (not chasing it)`);
     return done({ total: r2(under), value, low, high, cheapest, floor, basis: value == null ? "listings_only" : "under_cheapest" }, () =>
       value == null
         ? `No sales found, but ${realistic.length} listed ${listedKind} from ${gbp(cheapest)}: priced just under the cheapest to sell first. Low confidence until something sells.`
-        : `Priced just under the cheapest of ${realistic.length} listing${realistic.length === 1 ? "" : "s"} ${listedKind} (${gbp(cheapest)}), to be the one bought next. Buyers paid: ${salesText}.`);
+        : `Priced just under the cheapest of ${realistic.length} listing${realistic.length === 1 ? "" : "s"} ${listedKind} (${gbp(cheapest)}), to be the one bought next. Buyers paid: ${salesText}.`,
+      value == null ? `no sales yet; ${realistic.length} listed from ${gbp(cheapest)}` : `${soldShort}; priced just under the cheapest of ${realistic.length} live (${gbp(cheapest)})`);
   }
   if (value == null) return null;
   return done({ total: r2(value), value, low, high, cheapest: null, floor, basis: "sales" }, () =>
-    `${salesText[0].toUpperCase()}${salesText.slice(1)}, and ${active.length ? "no realistically priced listing" : "nothing listed"} to compete with, so it's priced at what buyers pay${sold.length > 1 && sold.length < FEW_SALES ? ": the middle of those sales" : ""}.`);
+    `${salesText[0].toUpperCase()}${salesText.slice(1)}, and ${active.length ? "no realistically priced listing" : "nothing listed"} to compete with, so it's priced at what buyers pay${sold.length > 1 && sold.length < FEW_SALES ? ": the middle of those sales" : ""}.`,
+    `${soldShort}; ${active.length ? "no realistic listing" : "nothing listed"} to compete with`);
 }
 
 /**
@@ -542,7 +551,7 @@ export function decide(input: DecideInput): Decision {
   const kFloor = input.floor ?? 0;
   // One floor, used for the price and for its options alike (2026-11-15: the cheaper option was once held up to a
   // floor the recommended price ignored, so "sells sooner" came out dearer than "recommended"). Under the seller's
-  // rule it is K's floor and the rule's own (the lowest sale); otherwise the market's value floor.
+  // rule it is the seller's floor and the rule's own (the lowest sale); otherwise the market's value floor.
   const floorTotal = Math.max(kFloor + postage, target ? 0 : (mk.valueFloor ?? 0));
   const ev = input.evidence;
   const adjusted = ev?.soldBasis === "adjusted" || ev?.activeBasis === "adjusted";
@@ -580,6 +589,7 @@ export function decide(input: DecideInput): Decision {
       total: chosen.total,
       options: three(chosen, m, d0, ev!.active.length),
       why: target.explain(r2(price)) + floorNote(price, ended),
+      market: target.market,
       confidence: target.basis === "listings_only" ? 0.15 : 0.2,
     };
   }
@@ -654,7 +664,7 @@ export function decide(input: DecideInput): Decision {
       pick = best(mk.mNow, d, n, from, to);
       why += " One known fault with the rest working, so it's priced at the middle of spares sales, not the cheap end.";
     } else if (target) {
-      // K's rule (sellerTarget): just under the cheapest realistic listing, or what buyers pay with none.
+      // The seller's rule (sellerTarget): just under the cheapest realistic listing, or what buyers pay with none.
       const t = Math.max(floorTotal, target.total);
       pick = option(t, target.value ?? mk.mNow, d, n, costs, params);
     } else {
@@ -680,13 +690,13 @@ export function decide(input: DecideInput): Decision {
   if (byRule) why = target.explain(capped ? ended : r2(price)) + floorNote(price, ended);
   if (capped) why += ` Moved by the 10% step limit to £${price.toFixed(2)}; the full target is £${ended.toFixed(2)}.`;
 
-  // Three options for K: quicker, recommended, higher.
+  // Three options: quicker, recommended, higher.
   const options = three(chosen, strategy === "hold" ? mk.mLong : mk.mNow, d, n);
 
   // Confidence grows with the evidence (close matches count less) and falls with how spread out prices are.
   const spread = mk.p25 != null && mk.p75 != null && mk.mNow > 0 ? (mk.p75 - mk.p25) / mk.mNow : 0.5;
   const confidence = Math.min(1, mk.effective / 15) * (1 - Math.min(0.5, spread)) * (mk.regime === "thin" ? 0.6 : 1) * (adjusted ? 0.6 : 1);
-  return { strategy, price: r2(price), total: chosen.total, options, why, confidence: Math.round(confidence * 100) / 100 };
+  return { strategy, price: r2(price), total: chosen.total, options, why, market: byRule ? target.market : mk.why.replace(/\.$/, ""), confidence: Math.round(confidence * 100) / 100 };
 }
 
 // --- Learning ---
@@ -699,7 +709,7 @@ export interface Outcome {
   sold: boolean;
   /** Fair share of demand per day at the time: d / (n + 1). */
   share: number;
-  /** How much this observation counts in the fit (K's own listings count more); 1 if unset. It is still one observation. */
+  /** How much this observation counts in the fit (the seller's own listings count more); 1 if unset. It is still one observation. */
   weight?: number;
 }
 
@@ -740,7 +750,7 @@ export function fitParams(outcomes: Outcome[], prior: SaleParams = DEFAULT_PARAM
 
 /**
  * Turns two Browse snapshots of the same search into outcomes: a listing gone before its natural end is
- * counted as probably sold; one still there is censored. This is where most learning comes from, since K
+ * counted as probably sold; one still there is censored. This is where most learning comes from, since the seller
  * sells about one item a month.
  */
 export function outcomesFromSnapshots(

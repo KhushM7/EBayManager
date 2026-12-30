@@ -8,7 +8,7 @@ import { isJunk, wordsFromTitle } from "../solddata";
 // close ones (as valuers adjust each comparable, not the subject). Without an Anthropic key, word rules stand in.
 
 export interface Component {
-  /** Short name for K, such as "Fire TV remote". */
+  /** Short name for people to read, such as "Fire TV remote". */
   name: string;
   /** Search words for sold and active listings: brand, model, variant, model numbers kept. */
   query: string;
@@ -41,7 +41,7 @@ export interface Identity {
   components: Component[];
   /** False when even the photos and description don't say what it is. */
   priceable: boolean;
-  /** What to ask K when it isn't priceable (brand, model, size...). */
+  /** What to ask the owner when it isn't priceable (brand, model, size...). */
   question: string | null;
   /** "claude" or "rules" (no API key, or Claude declined). */
   by: "claude" | "rules";
@@ -54,7 +54,7 @@ export interface ListingFacts {
   description?: string | null;
   /** Listing photo URLs; the first few are shown to Claude. */
   photos?: string[];
-  /** What K has told the app about this item (Inbox answers, facts on the Listings screen): true, and a source. */
+  /** What the owner has told the app about this item (Inbox answers, facts on the Listings screen): true, and a source. */
   factsFromK?: string | null;
   /** Other names the product is sold under, from published sources (src/specs.ts), such as a model code. */
   aliases?: string[];
@@ -178,7 +178,7 @@ export interface Grade {
   /** Index into the titles given. */
   i: number;
   grade: "exact" | "close";
-  /** For close matches: what the comparable is worth relative to K's item (0.8 = K's is worth 80% of it). */
+  /** For close matches: what the comparable is worth relative to the seller's item (0.8 = the seller's is worth 80% of it). */
   factor: number;
 }
 

@@ -4,8 +4,8 @@ import { claudeDailyBudgetUsd } from "./rules";
 import { classifyClaudeError, recordFailure, recordOk } from "./services";
 import { tools } from "./tools";
 
-// Claude, called from the Worker with K's API key. A manual tool-use loop over an allowlist of the tools in
-// src/tools.ts: none of them can change eBay (propose_* only record proposals for K), every call's cost is
+// Claude, called from the app with the owner's API key. A manual tool-use loop over an allowlist of the tools in
+// src/tools.ts: none of them can change eBay (propose_* only record proposals for approval), every call's cost is
 // logged to claude_usage, and a daily budget stops runs before they start.
 
 export const MODELS = { audit: "claude-sonnet-5-5", triage: "claude-haiku-5-5" } as const;
@@ -75,7 +75,7 @@ export interface AgentResult {
 const MAX_TOOL_RESULT_CHARS = 20_000;
 
 export async function client(env: Env, api?: MessagesApi): Promise<MessagesApi> {
-  if (!api && !env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set on this Worker yet.");
+  if (!api && !env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set in this environment yet.");
   const budget = claudeDailyBudgetUsd(env);
   if (budget <= 0) throw new Error("Claude is switched off for this environment (CLAUDE_DAILY_BUDGET_USD is 0).");
   const spent = await spentTodayUsd(env);
@@ -133,7 +133,7 @@ export async function completeOnce<T = string>(
     schema?: Record<string, unknown>;
     effort?: "low" | "medium" | "high";
     /**
-     * Images shown before the prompt: public URLs (eBay photos), or JPEG bytes as base64 (K's private draft
+     * Images shown before the prompt: public URLs (eBay photos), or JPEG bytes as base64 (a private draft
      * photos, which never get a public address).
      */
     images?: (string | { base64: string })[];

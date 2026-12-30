@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { proposalsTable, salesTable, spendTable, waitingTable } from "./tables";
 
-// The weekly digest (docs/power-platform.md, Phase 2): what sold, what's waiting, and what was suggested and
+// The weekly digest (docs/power-platform.md): what sold, what's waiting, and what was suggested and
 // why, in plain English. Built from the read-only tables, so it holds no buyer details. Power Automate sends
 // it as an email; nothing in it can decide anything.
 

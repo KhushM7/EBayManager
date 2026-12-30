@@ -17,7 +17,7 @@ import { accuracyTable, healthTable, listingsTable, pricingTable, proposalsTable
 // - No buyer personal data: see src/ro/tables.ts.
 // - Rate limited: 60 requests a minute. A wrong key is answered without touching the store, and there's no
 //   lock-out to trip: Power Platform calls from addresses many tenants share, so a lock-out by address would
-//   let a stranger's wrong guesses shut K's flows out. The key is 32 random bytes; guessing isn't a way in.
+//   let a stranger's wrong guesses shut the owner's flows out. The key is 32 random bytes; guessing isn't a way in.
 
 export const RO_KEY_HEADER = "X-Api-Key";
 export const RO_MIN_KEY_LENGTH = 32;

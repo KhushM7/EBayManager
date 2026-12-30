@@ -1,23 +1,18 @@
 # Design system
 
-The dashboard PWA's look and motion, decided by K on 2026-11-05. It replaces the tasteskill direction for the app ("parcel labels", Rokkitt and Literata): a premium pro-consumer look in the spirit of Linear, Raycast, Stripe and Family. It uses near-black or soft off-white grounds, crisp cards with 1px inner borders and diffused coloured glows on what you can touch, with native-feeling motion.
+The app's look and motion: a premium pro-consumer look in the spirit of Linear, Raycast, Stripe and Family.
+Near-black or soft off-white grounds, crisp cards with 1px inner borders, diffused coloured glows on what you can
+touch, and native-feeling motion. How the screens are used is in [app.md](app.md).
 
-Stack: Preact, **Tailwind v4** (`@tailwindcss/vite`) and **Framer Motion** through Preact's compat layer (the Vite preset aliases `react` to `preact/compat`). Tokens live in `web/src/style.css`, and the shared pieces (icons, motion presets, count-up, sparkline, ring, toasts, price pill) live in `web/src/ui.tsx`. Older class names (`.paper`, `.btn-stamp`, `.state-*`) still work and take the new look, so no screen was left behind.
+Stack: Preact, **Tailwind v4** (`@tailwindcss/vite`) and **Framer Motion** through Preact's compat layer (the Vite
+preset aliases `react` to `preact/compat`). Tokens live in `web/src/style.css`, and the shared pieces (icons, motion
+presets, count-up, sparkline, ring, toasts, price pill) in `web/src/ui.tsx`. Older class names (`.paper`,
+`.btn-stamp`, `.state-*`) still work and take the current look.
 
-## What changed for K
-
-| Before | Now |
-| --- | --- |
-| Full-width SANDBOX / READ-ONLY bands | A glowing pill pinned to the top centre. Nothing is shown on the live account with changes on |
-| "Audit" | **Store Pulse**: a ring of passed checks that tick in one by one, with the details folded below |
-| To-dos | **Your assistant suggests**: cards that lead with what to do |
-| Labels with a tear-off stub | Cards you can **swipe right to approve or left to reject**. Buttons too. Old → new price pills roll from the old figure to the new one when a card opens |
-| Text rows of listings | A **catalogue**: a thumbnail tile per listing (tinted from its id, parallax zoom on scroll), title on two lines, frosted badges for watchers, views, days listed, floor and collection |
-| Metrics as text | **Insights**: a bento grid with revenue counting up, a sell-through ring, sparklines that draw themselves, revenue per day and store health |
-| Claude spend and the change switch on every screen | The change switch leads **Settings**; Claude spend and allowances are in **Settings → Usage and APIs**. Approvals recorded while read-only are linked from the change switch (`/?status=agreed`) |
-| — | **New listing** wizard (`/new`, the centre "+" on the phone) |
-
-Navigation: a glass sidebar on desktop, and a floating tab bar on the phone with every section, which scrolls sideways (the current one slides to the middle, edges fade while there's more) with **+** pinned at its end. `/audit` still opens Store Pulse.
+**Navigation:** a glass sidebar on desktop; on the phone, a floating tab bar with every section, which scrolls
+sideways (the current one slides to the middle, edges fade while there's more), with **+** (New listing) pinned at
+its end. Approval cards can be **swiped right to approve or left to reject**, and old → new price pills roll from
+the old figure to the new one when a card opens.
 
 ## Colour
 
@@ -37,7 +32,7 @@ Dark is the default; light follows the system setting (or `data-theme="light"` o
 | `--accent` | `#5B8CFF` | `#2F6BFF` | The primary action, the main data line, focus |
 | `--glow` | `rgba(91,140,255,.35)` | `rgba(47,107,255,.28)` | Hover and press glows |
 
-eBay's four colours, made K's own as the four states of a change. Each always comes with a word, and each has a `-soft` tint at about 14% for pill backgrounds:
+eBay's four colours, reused as the four states of a change. Each always comes with a word, and each has a `-soft` tint at about 14% for pill backgrounds:
 
 | State | Dark | Light |
 | --- | --- | --- |
@@ -89,7 +84,7 @@ Everything respects `prefers-reduced-motion`: Framer's `MotionConfig reducedMoti
 
 ## Components
 
-The three components in K's brief, and where they live.
+Three signature components, and where they live.
 
 ### Listing card (`web/src/screens.tsx`, `ListingCard` and `Thumb`)
 
@@ -120,7 +115,7 @@ function Thumb({ l }: { l: Listing }) {
 </motion.li>
 ```
 
-eBay's API isn't asked for pictures yet, so the thumbnail is a tile tinted from the item id, showing its initials. When listing photos are read (Phase 10), the `<img>` replaces the tile's contents and keeps the parallax.
+The thumbnail is the listing's main picture from eBay. Without one, or if it fails to load, it is a tile tinted from the item id with the title's initials (the code above). Either keeps the parallax.
 
 ### Smart Camera Assistant (`web/src/camera.tsx`, graded by `web/src/photocheck.ts`)
 
@@ -180,12 +175,8 @@ export function SparklineWidget({ label, icon, series, format, good = "up" }) {
 
 ## The New listing wizard
 
-Five steps, each with a large title and one plain sentence on the left and the work on the right (stacked on the phone). A segmented progress bar sits on top, and a floating Back / Next bar is in thumb reach. The text of the draft is kept on the device (`localStorage`) until it's sent; photos are not.
-
-1. **Show it off.** Take a photo (`capture="environment"`), upload, or drag and drop up to 12. Each photo is scanned and graded, and the screen shows the average score with a target of 85.
-2. **What is it?** Title (80 characters), optional brand and model ("only if you're sure"), condition as five plain choices, and flaws.
-3. **Tell its story.** "Write it with Claude" shows the glowing writing state, then the text types in. It stays editable, and Claude's questions are shown instead of guesses.
-4. **Set your price.** Recommended price, a sells-fast-to-patient range with your price marked on it, the basis in words, postage, and collection only.
-5. **Ready to list.** A preview card, then **Send for approval**, which creates a `create_listing` proposal. Nothing is published until it's approved.
-
-The server side is Phase 10 and isn't built. The wizard calls the contract in [listing-assistant.md](listing-assistant.md#wizard-api-contract-phase-10). Until it exists, each step says so in a toast and the draft stays on the device. `MOCK=1 npm run dev:web` serves sample answers for all three calls.
+Six steps, each with a large title and one plain sentence on the left and the work on the right (stacked on the
+phone). A segmented progress bar sits on top, and a floating Back / Next bar is in thumb reach. The steps and what
+the server does are in [add-listing.md](add-listing.md). Claude's writing state shows skeleton lines shimmering
+inside a turning conic border, then the text types in. `MOCK=1 npm run dev:web` runs the wizard against the real
+drafts server code on sample data (`web/mock-drafts.ts`).

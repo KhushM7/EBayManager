@@ -3,7 +3,7 @@ import type { Doc, DocStore } from "./doc";
 // New-listing drafts (docs/add-listing.md), in the listings container under their own partition. A draft is
 // saved at every step and resumed later; its photos live in the photo store under `drafts/<draft id>/`.
 // Every change is a read-modify-write with the etag, so two quick changes (say, two photo uploads) can't lose
-// each other. Each step owns its own fields: the photo review, K's facts, the category, the listing text, the
+// each other. Each step owns its own fields: the photo review, the seller's facts, the category, the listing text, the
 // price, the postage and, once submitted, the label and the published item.
 
 const C = "listings" as const;
@@ -17,7 +17,7 @@ export interface DraftPhoto {
   width: number;
   height: number;
   bytes: number;
-  /** What the phone's checks found (too dark, blurry, small, a duplicate), kept by K anyway. */
+  /** What the phone's checks found (too dark, blurry, small, a duplicate), kept anyway. */
   issues: string[];
   /** The phone's 64-bit fingerprint of the shot (hex), to spot the same shot twice across sessions. */
   hash: string | null;
@@ -29,6 +29,11 @@ export interface DraftPhoto {
   edited?: { key: string; bytes: number; width: number; height: number; at: number; edits: string[]; issues?: string[] } | null;
   /** Which version goes on the listing. */
   use_edited?: boolean;
+  /**
+   * A live listing's photo, read from eBay for "Edit photos" (src/listingphotos.ts): its eBay address. While the
+   * original is used, saving sends this address back unchanged instead of uploading the photo again.
+   */
+  ebay_url?: string | null;
 }
 
 /** What Claude saw in the photos (step L2). Facts and flaws name the photo they were read from. */
@@ -47,7 +52,7 @@ export interface DraftReview {
   questions: { id: string; question: string; why: string }[];
 }
 
-/** K's own facts (always "from you"). Condition is always K's, never assumed. */
+/** The seller's own facts (always "from you"). Condition is always theirs, never assumed. */
 export interface DraftFacts {
   condition: "new" | "opened" | "used" | "parts" | null;
   works: string | null;
@@ -62,7 +67,7 @@ export interface DraftFacts {
 export interface DraftSpecific {
   name: string;
   values: string[];
-  /** Where the value came from: a photo (number), K, or a published-spec page. */
+  /** Where the value came from: a photo (number), the seller, or a published-spec page. */
   source: "photo" | "you" | "spec";
   ref: string;
 }
@@ -73,11 +78,17 @@ export interface DraftRow {
   created_by: string;
   created_at: number;
   updated_at: number;
-  /** K's own words for what it is, before anything is identified. */
+  /** The seller's own words for what it is, before anything is identified. */
   title: string | null;
-  /** K's name for the draft in the drafts list only (never shown to Claude or eBay). */
+  /** The seller's name for the draft in the drafts list only (never shown to Claude or eBay). */
   name?: string | null;
   photos: DraftPhoto[];
+  /**
+   * Set when this draft edits a live listing's photos ("Edit photos", src/listingphotos.ts) rather than making a
+   * new listing: the listing, its title when read, and its eBay photo addresses in order at that time. Such a
+   * draft never shows in the drafts list and only takes photo changes.
+   */
+  edit_of?: { itemId: string; title: string; urls: string[] } | null;
   review?: DraftReview | null;
   facts?: DraftFacts | null;
   /** Published specifications for the exact product (src/specs.ts), each with its source page. */
@@ -85,11 +96,11 @@ export interface DraftRow {
   categories?: { id: string; name: string; path: string }[];
   category?: { id: string; name: string; path: string } | null;
   aspects?: { name: string; required: boolean; values: string[]; selectionOnly: boolean; multiple: boolean }[];
-  /** The listing text: Claude's draft, then K's edits. */
+  /** The listing text: Claude's draft, then the seller's edits. */
   listing?: { title: string; description: string; specifics: DraftSpecific[]; dropped: string[]; at: number; editedByK: boolean } | null;
-  /** The engine's result for the draft, and the price chosen from it (or K's own price when nothing has sold). */
+  /** The engine's result for the draft, and the price chosen from it (or an own price when nothing has sold). */
   pricing?: { at: number; strategy: string; price: number | null; total: number | null; why: string; confidence: number; question?: string; reason?: string; options: { price: number; daysToSell: number | null; position?: import("../pricing/model").Position }[]; summary?: import("../pricing/engine").EvidenceSummary | null } | null;
-  /** "adjusted": the engine priced it and a person set their own figure after reading its summary (K, 2026-11-15). */
+  /** "adjusted": the engine priced it and a person set their own figure after reading its summary. */
   price?: { value: number; kind: "engine" | "own" | "adjusted"; floor: number | null; bestOffer: boolean } | null;
   parcel?: { lengthCm: number; widthCm: number; heightCm: number; weightKg: number } | null;
   quotes?: { at: number; quotes: { carrier: string; service: string; price: number }[]; error?: string } | null;
@@ -101,7 +112,7 @@ export interface DraftRow {
     collectionOffered: boolean;
     collectionOnly: boolean;
     postcode: string;
-    /** Simple Delivery (K switches to it in Seller Hub, at size) or a courier at the cost above. */
+    /** Simple Delivery (switched to in Seller Hub, at size) or a courier at the cost above. */
     mode?: "simple_delivery" | "courier";
     /** The Simple Delivery size code (src/postage.ts, PARCEL_SIZES), and who chose it. */
     size?: string | null;
@@ -114,7 +125,7 @@ export interface DraftRow {
     item: { lengthCm: number | null; widthCm: number | null; heightCm: number | null; weightKg: number | null; source: "spec" | "estimate" | "unknown" };
     packaging: string;
     confidence: "high" | "medium" | "low";
-    /** What only K can say, when the size can't be worked out reliably. */
+    /** What only the seller can say, when the size can't be worked out reliably. */
     missing: string[];
     by: "claude" | "you";
   } | null;
@@ -145,8 +156,8 @@ export function draftsRepo(docs: DocStore) {
     if (d.status !== "open") throw new Error("This draft has been submitted and can't be changed.");
   };
   return {
-    async create(by: string, now: number): Promise<DraftRow> {
-      const d: DraftRow = { id: `draft_${crypto.randomUUID()}`, status: "open", created_by: by, created_at: now, updated_at: now, title: null, photos: [] };
+    async create(by: string, now: number, fields: { edit_of?: DraftRow["edit_of"] } = {}): Promise<DraftRow> {
+      const d: DraftRow = { id: `draft_${crypto.randomUUID()}`, status: "open", created_by: by, created_at: now, updated_at: now, title: null, photos: [], ...fields };
       await docs.create(C, { ...d, pk: PK, type: "draft" });
       return d;
     },

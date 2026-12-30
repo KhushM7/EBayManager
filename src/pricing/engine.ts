@@ -35,15 +35,15 @@ export interface PriceInput {
   photos?: string[];
   /** Days the listing has been up, for the staleness cost of holding. */
   listedDays?: number;
-  /** Postage K charges; null if unknown (then the market's typical postage is assumed). */
+  /** Postage the seller charges; null if unknown (then the market's typical postage is assumed). */
   postage?: number | null;
   floor?: number | null;
-  /** K's facts about the item (src/pricing/identify.ts), e.g. an answer to the engine's question. */
+  /** The seller's facts about the item (src/pricing/identify.ts), e.g. an answer to the engine's question. */
   factsFromK?: string | null;
   /** Other names the product is sold under, from published sources (a new listing's spec lookup). */
   aliases?: string[];
   current?: number | null;
-  /** eBay item numbers left out of the evidence (K's own listing or sale). */
+  /** eBay item numbers left out of the evidence (the seller's own listing or sale). */
   excludeItemIds?: string[];
   /** Sold history to search back over, days (default 730; CompsAPI gives at most 365). */
   days?: number;
@@ -57,9 +57,9 @@ export interface ComponentResult {
   valued: boolean;
   market: MarketState;
   decision: Decision;
-  /** Typical postage in this market, used when K's isn't known. */
+  /** Typical postage in this market, used when the seller's isn't known. */
   typicalPostage: number;
-  /** What was found, in figures a person can check and overrule (K, 2026-11-15). Item prices, postage taken off. */
+  /** What was found, in figures a person can check and overrule. Item prices, postage taken off. */
   summary: EvidenceSummary;
   found: { sold: number; active: number };
   /** Exact and close matches; close ones count CLOSE_WEIGHT each, at their adjusted price. */
@@ -80,11 +80,11 @@ export interface Stats {
 }
 
 /**
- * The evidence behind a price, summarised so K or a manager can judge the estimate and set their own: how many
+ * The evidence behind a price, summarised so the owner or a manager can judge the estimate and set their own: how many
  * live listings and sales, the cheapest, the middle and the dearest, in the same condition and in others. Prices
  * are item prices (each comparable's total less the postage this item is priced with). For other conditions,
- * `adjustedMid` is the middle once each is adjusted to K's item, and `factor` the typical adjustment
- * (0.7 = K's item taken as worth 70% of the comparable).
+ * `adjustedMid` is the middle once each is adjusted to the seller's item, and `factor` the typical adjustment
+ * (0.7 = the seller's item taken as worth 70% of the comparable).
  */
 export interface EvidenceSummary {
   listings: { same: Stats | null; other: (Stats & { adjustedMid: number; factor: number }) | null };
@@ -124,7 +124,7 @@ export const ENOUGH_SALES = 5;
 export const CLOSE_WEIGHT = 0.35;
 
 async function cachedIdentity(env: Env, input: PriceInput, api?: MessagesApi): Promise<Identity> {
-  // Redone when the listing's title, condition, description or first photo changes, or K's facts do (added
+  // Redone when the listing's title, condition, description or first photo changes, or the seller's facts do (added
   // only when there are some, so identities cached before facts existed still hit).
   const facts = input.factsFromK?.trim();
   const key = `v${IDENTITY_VERSION}|${input.title}|${input.condition ?? ""}|${(input.description ?? "").length}|${input.photos?.[0] ?? ""}${facts ? `|k:${facts}` : ""}${input.aliases?.length ? `|a:${input.aliases.join(";")}` : ""}`;
@@ -161,7 +161,7 @@ async function priceComponent(env: Env, identity: Identity, c: Component, input:
   // matching pass below still grades every title against this exact product, so a broad search can't price it
   // from different things.
   const searched = [c.query];
-  const words = (q: string) => q.toLowerCase().split(/s+/).filter(Boolean);
+  const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
   const empty: string[][] = gathered.length ? [] : [words(c.query)];
   for (const q of c.alternates ?? []) {
     if (gathered.length >= ENOUGH_SALES) break;
@@ -211,12 +211,12 @@ async function priceComponent(env: Env, identity: Identity, c: Component, input:
   const active = activeAll.map((a, i) => ({ ...a, g: grades.get(soldAll.length + i)! })).filter((a) => a.g && a.price > 0);
   const weight = (g: Grade) => (g.grade === "exact" ? 1 : CLOSE_WEIGHT);
 
-  // Postage: known postage in this market, else K's.
+  // Postage: known postage in this market, else the seller's.
   const knownPostage = [...sold.map((s) => s.shipping), ...active.map((a) => a.shipping)].filter((x): x is number => x != null);
   const typicalPostage = r2(median(knownPostage) ?? input.postage ?? 0);
   const total = (price: number, shipping: number | null) => r2(price + (shipping ?? typicalPostage));
 
-  // Same-condition evidence first (K, 2026-11-06): when there are exact sales, close and different-condition
+  // Same-condition evidence first: when there are exact sales, close and different-condition
   // ones (a used sale against an unused item) are set aside; they count only when there's nothing else.
   const exactSold = sold.filter((s) => s.g.grade === "exact");
   const exactActive = active.filter((a) => a.g.grade === "exact");
@@ -224,7 +224,7 @@ async function priceComponent(env: Env, identity: Identity, c: Component, input:
   const useActive = exactActive.length ? exactActive : active;
   const setAside = sold.length - useSold.length;
   const asOfSale = (s: { dateSold: string | null }) => (s.dateSold ? Date.parse(s.dateSold) || asOf - 30 * DAY : asOf - 30 * DAY);
-  // Each comparable is adjusted to K's item (as a valuer adjusts a comparable sale) and weighted by how close it is.
+  // Each comparable is adjusted to the seller's item (as a valuer adjusts a comparable sale) and weighted by how close it is.
   const sales: MarketSale[] = useSold.map((s) => ({
     total: r2(total(s.price, s.shipping) * s.g.factor),
     at: asOfSale(s),
@@ -241,8 +241,8 @@ async function priceComponent(env: Env, identity: Identity, c: Component, input:
   const single = identity.components.length === 1;
   const minorFault = identity.condition === "parts" && identity.fault === "minor";
   // The seller's rule works from same-condition listings and sales. With none (a used item where only new ones
-  // are listed or sold), the close and different-condition ones stand in, each adjusted to K's item, and the
-  // result says so: K or a manager checks the summary and can set their own price.
+  // are listed or sold), the close and different-condition ones stand in, each adjusted to the seller's item, and the
+  // result says so: the owner or a manager checks the summary and can set their own price.
   const evidence = {
     sold: useSold.map((s) => ({ total: r2(total(s.price, s.shipping) * s.g.factor), at: asOfSale(s) })),
     active: useActive.map((a) => r2(total(a.price, a.shipping) * a.g.factor)),
@@ -320,8 +320,8 @@ async function recordSnapshot(env: Env, query: string, group: string, active: Co
 }
 
 /**
- * The postage the engine prices with. K sets postage on the high side for big items, offers collection, and
- * refunds any overpaid postage (K, 2026-11-05), so a postage above the market's typical isn't held against
+ * The postage the engine prices with. The seller sets postage on the high side for big items, offers collection, and
+ * refunds any overpaid postage, so a postage above the market's typical isn't held against
  * the price: the engine prices as if the typical postage were charged.
  */
 export function pricingPostage(kPostage: number | null | undefined, typical: number): number {
@@ -334,7 +334,7 @@ export const postageNote = (kPostage: number, typical: number) =>
 /** Adds up a bundle's parts: each part priced on its own market, postage charged once. */
 export function sumOfParts(parts: ComponentResult[], postage: number, floor?: number | null): Decision {
   // A part with no evidence at all doesn't block the price when the main part (listed first) is priced:
-  // it's left out and named, so K can add its value. Only an unpriced main part makes it ask.
+  // it's left out and named, so the seller can add its value. Only an unpriced main part makes it ask.
   const all = parts.filter((p) => p.valued);
   const missing = all.slice(1).filter((p) => p.decision.strategy === "ask");
   const valued = all.filter((p) => !missing.includes(p));
@@ -371,6 +371,7 @@ export function sumOfParts(parts: ComponentResult[], postage: number, floor?: nu
       valued.map((p) => `${p.name} £${itemPrice(p, 1).toFixed(2)}`).join(", ") +
       `. One postage charge instead of ${valued.length}. No bundle premium or discount is applied until real sales of this bundle show one.` +
       (missing.length ? ` Not counted, no sales found: ${missing.map((p) => p.name).join(", ")}.` : ""),
+    market: `Sum of the parts: ${valued.map((p) => `${p.name} £${itemPrice(p, 1).toFixed(2)}`).join(", ")}`,
     confidence: Math.min(...valued.map((p) => p.decision.confidence)) * (missing.length ? 0.7 : 1),
   };
 }
@@ -422,7 +423,7 @@ const num = (v: any): number | null => {
 };
 
 /**
- * What the buyer pays for postage on one of K's listings. A cost of 0 counts as free postage only when eBay
+ * What the buyer pays for postage on one of the seller's listings. A cost of 0 counts as free postage only when eBay
  * marks the service FreeShipping; otherwise a 0 means eBay works the cost out for each buyer (calculated or
  * eBay-set postage), so it's unknown here and the market's typical postage is used instead.
  */
@@ -461,7 +462,7 @@ export function inputFromItem(item: any): PriceInput {
  */
 export const OWN_PRICE_RECHECK_DAYS = 6;
 
-/** K's own price for a listing with no market to price from: the engine reports it and never moves it. */
+/** The seller's own price for a listing with no market to price from: the engine reports it and never moves it. */
 export function ownPriceResult(input: PriceInput, own: number): PriceResult {
   return {
     at: Date.now(),
@@ -480,9 +481,9 @@ export function ownPriceResult(input: PriceInput, own: number): PriceResult {
 }
 
 /**
- * A listing on K's own price. About once a week the engine looks again for a market (K, 2026-11-05: an
- * own-priced listing mustn't be forgotten); as soon as sales of the item or something close turn up, K's price
- * is lifted, K is told, and the engine's price is returned (the nightly review then proposes it as usual).
+ * A listing on the seller's own price. About once a week the engine looks again for a market (an
+ * own-priced listing mustn't be forgotten); as soon as sales of the item or something close turn up, the own price
+ * is lifted, the owner is told, and the engine's price is returned (the nightly review then proposes it as usual).
  */
 export async function priceOwned(
   env: Env,
@@ -509,7 +510,7 @@ export async function priceOwned(
   return own;
 }
 
-/** Prices one of K's live listings (read-only eBay calls) and records the decision. */
+/** Prices one of the seller's live listings (read-only eBay calls) and records the decision. */
 export async function priceListing(env: Env, itemId: string, api?: MessagesApi): Promise<PriceResult> {
   const input = inputFromItem(await getItem(env, itemId));
   const s = await env.store.listings.getSettings(itemId);
@@ -521,7 +522,7 @@ export async function priceListing(env: Env, itemId: string, api?: MessagesApi):
 }
 
 /**
- * A price for one of K's listings for Claude's checks and Best Offer answers. Always a fresh check, so eBay's
+ * A price for one of the seller's listings for Claude's checks and Best Offer answers. Always a fresh check, so eBay's
  * live listings (the main benchmark: what the item sells for now) are searched every time; sold data and title
  * grades come from their caches. Only if the fresh check fails (eBay or a provider down) does the latest result
  * from the last `fallbackDays` stand in.

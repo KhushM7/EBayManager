@@ -12,7 +12,6 @@ import { envPrefix } from "./notify";
 import { pollInbox } from "./inbox";
 import { checkAllowances } from "./allowance";
 import { checkServices } from "./services";
-import { runPostageChecks } from "./postagecheck";
 import { checkHeartbeat, noteNightly, notePoll, outsideHeartbeat } from "./monitor";
 import { swallow } from "./log";
 import { runNightly } from "./nightly";
@@ -91,13 +90,10 @@ export async function runScheduled(kind: "nightly" | "poll", env: Env, opts: { c
     await checkHeartbeat(env, ["nightly"]);
     // Allowances running low or out, and outside services that are down (eBay sign-in, Claude, sold data),
     // become Inbox to-dos with a notification (store reads only). They run even when the poll failed, as it
-    // does when eBay stops accepting the app's sign-in: that's exactly when K needs to hear.
+    // does when eBay stops accepting the app's sign-in: that's exactly when the owner needs to hear.
     // These stay at every 15 minutes; the poll itself runs every 5.
     if (opts.checks !== false) await checkAllowances(env).catch(swallow(env, "allowances.failed"));
     if (opts.checks !== false) await checkServices(env).catch(swallow(env, "services.failed"));
-    // Postage sizes on live listings against the items' sizes (src/postagecheck.ts): at most a few eBay reads
-    // each time, listings with an open postage to-do and new listings first.
-    if (opts.checks !== false) await runPostageChecks(env).catch(swallow(env, "postage_check.failed"));
   }
 }
 
@@ -154,7 +150,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     }
     if (request.method === "POST") {
       const result = await decide(env, id, d, session?.user.name ?? "notification link");
-      // The PWA's service worker asks for JSON when K taps Approve or Reject on a notification.
+      // The PWA's service worker asks for JSON when someone taps Approve or Reject on a notification.
       if (request.headers.get("Accept")?.includes("application/json")) return Response.json({ result });
       return html(`<h1>${escHtml(result)}</h1>`);
     }
@@ -188,7 +184,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
 
   const session = await getSession(env, request);
 
-  // For K's checks (scripts/check-production.mjs): a signed-in person, or the DASHBOARD_KEY in a header.
+  // For the owner's checks (scripts/check-production.mjs): a signed-in person, or the DASHBOARD_KEY in a header.
   if (path === "/health") {
     const key = request.headers.get("X-Health-Key") ?? "";
     if (!session && !(env.DASHBOARD_KEY && timingSafeEqual(key, env.DASHBOARD_KEY))) return blank();

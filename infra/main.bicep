@@ -20,7 +20,7 @@ param writeMode string
 @description('Lowers the Claude daily budget (US dollars); 0 switches Claude off. Empty keeps the code default (src/rules.ts).')
 param claudeDailyBudgetUsd string = ''
 
-@description('Object ID of the owner (K) in Entra ID: az ad signed-in-user show --query id -o tsv')
+@description('Object ID of the owner in Entra ID: az ad signed-in-user show --query id -o tsv')
 param ownerObjectId string
 
 @description('Sandbox only: DASHBOARD_KEY test sign-in and the /mcp connector. Refused in production.')

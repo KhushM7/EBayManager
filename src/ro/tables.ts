@@ -126,6 +126,7 @@ const BUYER_KINDS = new Set(["message", "new_message", "best_offer_response"]);
 const KIND_WORDS: Record<string, string> = {
   price: "Price change",
   revise: "Listing edit",
+  photos: "Photo change",
   create_listing: "New listing",
   end_listing: "End listing",
   relist: "Relist",
@@ -296,7 +297,7 @@ export async function pricingTable(env: Env, itemId?: string) {
     .sort((a, b) => String(a.title).localeCompare(String(b.title)));
 }
 
-/** Every price the engine gave for K's own items (no reasoning text), for trends. */
+/** Every price the engine gave for the seller's own items (no reasoning text), for trends. */
 export async function priceDecisionsTable(env: Env, since: number) {
   return (await env.store.pricing.decisionSummaries(since))
     .map((r) => ({ item_id: r.item_id!, decided_at: iso(r.at)!, decided_ms: r.at, group: r.grp, strategy: r.strategy, suggested_price: r.price, suggested_total_with_postage: r.total, market_price: r.market_price, predicted_days: reliableDays(r.predicted_days) }))

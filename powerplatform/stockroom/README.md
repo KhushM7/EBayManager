@@ -6,13 +6,13 @@ family logs things around the house they might sell, with a photo, where it is a
 is not a listing or a proposal: someone still takes it through the New listing wizard (photos, condition,
 price, postage) and a person approves the label before anything reaches eBay.
 
-**Built and tested against Sandbox in K's developer environment (2026-11-19).** It's built differently from the recipe
+**Built and tested against Sandbox in the owner's developer environment (2026-11-19).** It's built differently from the recipe
 below in three places, because of what this environment offers:
 
 - **Solution:** `Stock Room` (publisher `Stock Room`, prefix `sr`) holds the Owner, Location and Item tables, the
   canvas app, the flow and the intake connection reference. The owner lookup on Item is called **Belongs to**
   (`sr_Belongsto`), not Owner, because "Owner" clashes with Dataverse's built-in Owner column in Power Fx. Decision
-  values: Undecided 126550000 (default), Sell 126550001, Keep 126550002, Ask K 126550003. One owner (K) and one location
+  values: Undecided 126550000 (default), Sell 126550001, Keep 126550002, Ask K 126550003. One owner and one location
   (Garage, box 3) were added to test with.
 - **App:** made with Create → Start from data → Dataverse → Items, which gives one responsive screen (list beside the
   form, usable at phone width) rather than the three-screen phone template. Belongs to and Location were added to the
@@ -40,7 +40,7 @@ below in three places, because of what this environment offers:
     `Left(…, 100)` matters: Send result is a single-line text column (100 characters by default), and intake's status
     sentence is longer, so the first version's Patch failed with "Network error when using Patch". `IfError` stops a
     failure like that from showing as success.
-  - No photo is sent, by design (K, 2026-11-19): listing photos are always taken in the New listing wizard, which
+  - No photo is sent, by design: listing photos are always taken in the New listing wizard, which
     checks them. Stock Room's Photo column only helps the family recognise the item. The flow's optional Photo input
     and the intake's photo field are left unused.
 - **Adding the flow to the app** first failed with "Unable to add flow: you are missing permissions to one or more
@@ -89,7 +89,7 @@ Then:
 - **Detail screen** label when sent: `"Sent to EBayManager as a draft. Finish it in the app: New listing."`
 
 Share the app with the family (each needs a licence that covers Dataverse; the Developer Plan environment is
-for K alone, so sharing is a licensing question for K, see the main doc).
+for the owner alone, so sharing is a licensing question for the owner, see the main doc).
 
 ## 3. The flow: send "Sell" items as drafts
 

@@ -1,5 +1,5 @@
 // One-time set-up so GitHub Actions can deploy an environment (.github/workflows/deploy.yml) without a stored
-// password. K runs it, once per environment, signed in to Azure (Azure Cloud Shell in a browser works):
+// password. The owner runs it, once per environment, signed in to Azure (Azure Cloud Shell in a browser works):
 //   node scripts/azure-github-oidc.mjs sandbox
 //   EBAY_CONFIRM_PRODUCTION=yes node scripts/azure-github-oidc.mjs production
 //

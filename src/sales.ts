@@ -16,7 +16,7 @@ type Call = <T>(what: string, d: CallDiag, fn: () => Promise<T[]>) => Promise<T[
 const DONE = /^(FULFILLED|CANCEL)/i;
 
 /**
- * Reads the last days' orders and sold lines, tells K once about each new one, and keeps a to-do open until it's
+ * Reads the last days' orders and sold lines, tells the owner once about each new one, and keeps a to-do open until it's
  * dispatched or paid. Orders that existed at the first run are kept without a word.
  */
 export async function syncSales(env: Env, call: Call, now: number): Promise<{ sales: number; errors: string[] }> {

@@ -3,8 +3,8 @@ import type { Env } from "./env";
 import { completeOnce, MODELS, type MessagesApi } from "./claude";
 import type { PastReply } from "./ebay/history";
 
-// K's reply style guide (docs/listing-assistant.md, "Replies in K's voice"), learned once from K's past answers
-// to buyers and editable by K. Every reply and offer draft follows it. It shapes wording only: the drafting
+// The reply style guide (docs/listing-assistant.md, "Replies in the owner's voice"), learned once from the owner's past answers
+// to buyers and editable by the owner. Every reply and offer draft follows it. It shapes wording only: the drafting
 // rules (facts only from the listing, no price agreements, everything kept on eBay) come first, and the code
 // still decides every offer answer and price.
 
@@ -14,7 +14,7 @@ export interface StyleGuide {
   greeting: string;
   signOff: string;
   habits: string[];
-  /** How K usually phrases common answers. Wording only: facts still come from the listing. */
+  /** How the owner usually phrases common answers. Wording only: facts still come from the listing. */
   phrasings: { topic: string; example: string }[];
   avoid: string[];
   /** What it was learned from. */
@@ -36,7 +36,7 @@ export function preSaleReplies(replies: PastReply[]): PastReply[] {
   return replies.filter((r) => !AFTER_SALE.test(r.reply) && !AFTER_SALE.test(r.question));
 }
 
-/** Used until there are past replies to learn from, and as the starting point K can edit. */
+/** Used until there are past replies to learn from, and as the starting point the owner can edit. */
 export const DEFAULT_STYLE: Omit<StyleGuide, "at" | "source" | "editedBy"> = {
   tone: "Friendly, plain and helpful",
   length: "Two to four short sentences",
@@ -92,7 +92,7 @@ export function scrub(s: string): string {
     .slice(0, 300);
 }
 
-/** Cleans a guide from Claude or from K's edit: trims, caps the lists, removes contact details. */
+/** Cleans a guide from Claude or from the owner's edit: trims, caps the lists, removes contact details. */
 export function cleanGuide(g: Partial<StyleGuide>, source: StyleGuide["source"], editedBy: string | null = null): StyleGuide {
   const strs = (xs: unknown, n: number) => (Array.isArray(xs) ? xs : []).map((x) => scrub(String(x)).trim()).filter(Boolean).slice(0, n);
   return {
@@ -113,7 +113,7 @@ export function cleanGuide(g: Partial<StyleGuide>, source: StyleGuide["source"],
   };
 }
 
-/** Builds the guide from K's past replies with Claude (Sonnet, once), or the default when there are none. */
+/** Builds the guide from the owner's past replies with Claude (Sonnet, once), or the default when there are none. */
 export async function learnStyle(env: Env, replies: PastReply[], api?: MessagesApi): Promise<StyleGuide> {
   const seen = new Set<string>();
   const usable = preSaleReplies(replies)
@@ -142,7 +142,7 @@ export async function saveStyle(env: Env, g: StyleGuide): Promise<void> {
   await env.store.kv.setJson(STYLE_KEY, g);
 }
 
-/** K's edit: any field K sends replaces the stored one. */
+/** The owner's edit: any field sent replaces the stored one. */
 export async function editStyle(env: Env, changes: Partial<StyleGuide>, editedBy: string): Promise<StyleGuide> {
   const current = (await getStyle(env)) ?? cleanGuide(DEFAULT_STYLE, { replies: 0, from: null, to: null, learned: false });
   const merged = cleanGuide({ ...current, ...changes }, current.source, editedBy);
@@ -164,7 +164,7 @@ export function styleText(g: StyleGuide | null): string {
 }
 
 /**
- * A drafting system prompt with K's style guide added after the rules. The guide changes wording only;
+ * A drafting system prompt with the style guide added after the rules. The guide changes wording only;
  * where it conflicts with a rule above it (greeting lines included), the rule wins.
  */
 export async function withStyle(env: Env, system: string): Promise<string> {

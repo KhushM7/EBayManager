@@ -81,7 +81,7 @@ describe("promotion advice", () => {
     expect(promotionAdvice(input({ market: null })).action).toBe("none");
   });
 
-  it("goes by views and watchers, not by days listed (K, 2026-11-15)", () => {
+  it("goes by views and watchers, not by days listed", () => {
     // 30+ days without a sale, but plenty of views and a few watchers: it's being seen, so no ad.
     const seen = promotionAdvice(input({ listedDays: 60, views7d: 40, watchers: 3, impressions7d: 900 }));
     expect(seen.action).toBe("none");
@@ -112,7 +112,7 @@ describe("promotion advice", () => {
     expect(a.why).toMatch(/doesn't cover/);
   });
 
-  it("never lets the ad fee take the sale under K's floor", () => {
+  it("never lets the ad fee take the sale under the floor", () => {
     const a = promotionAdvice(input({ floor: 26.5 }));
     expect(a.action).toBe("none");
     expect(a.why).toMatch(/floor/);

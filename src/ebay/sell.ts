@@ -94,7 +94,7 @@ export function parseTraffic(data: any): { itemId: string; views: number; impres
   }));
 }
 
-// --- First-day audit and promotion research (Phase 7): Account, Marketing and Recommendation reads ---
+// --- First-day audit and promotion research: Account, Marketing and Recommendation reads ---
 
 /** The Recommendation API's find call is a read sent as POST (it takes a list of listing IDs). */
 async function sellFind(env: Env, path: string, body: unknown): Promise<any> {

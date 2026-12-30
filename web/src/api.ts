@@ -1,4 +1,4 @@
-// Calls the Worker's /api with K's session cookie. A 401 means "show sign-in".
+// Calls the app's /api with the session cookie. A 401 means "show sign-in".
 
 export class SignedOut extends Error {}
 

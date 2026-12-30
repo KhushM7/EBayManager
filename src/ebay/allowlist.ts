@@ -1,5 +1,5 @@
 // Every eBay call the app may make (docs/security.md, "eBay calls the app may make"). Anything else is refused
-// before it leaves the Worker. Changing this list is a security change: update security.md with it.
+// before it leaves the app. Changing this list is a security change: update security.md with it.
 
 /** Trading verbs that only read. Callable through trading(). */
 export const TRADING_READ = new Set(["GetMyeBaySelling", "GetItem", "GetMemberMessages", "GetMyMessages", "GetBestOffers", "GetUser", "GeteBayOfficialTime"]);
@@ -18,7 +18,7 @@ export const TRADING_WRITE = new Set([
   "UploadSiteHostedPictures",
 ]);
 
-/** REST calls by method and path prefix. Reads (and the token endpoint) only; REST writes are added with Phase 9/10. */
+/** REST calls by method and path prefix: reads and the token endpoint. REST writes are listed separately below and made only by the write gate. */
 const REST: { method: string; prefix: string }[] = [
   { method: "POST", prefix: "/identity/v1/oauth2/token" },
   { method: "GET", prefix: "/sell/fulfillment/v1/order" },

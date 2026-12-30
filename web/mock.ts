@@ -1,4 +1,4 @@
-// Dev-only stand-in for the Worker's /api, so the screens can be built and screenshotted without an account.
+// Dev-only stand-in for the app's /api, so the screens can be built and screenshotted without an account.
 // Used by `MOCK=1 npm run dev:web`. Never bundled into the app.
 import type { Plugin } from "vite";
 import { draftsMock } from "./mock-drafts";
@@ -237,7 +237,7 @@ export function mockApi(): Plugin {
             ],
           });
         }
-        if (p === "/audit") { await new Promise((r) => setTimeout(r, 600)); return send({ error: "ANTHROPIC_API_KEY is not set on this Worker yet." }, 503); }
+        if (p === "/audit") { await new Promise((r) => setTimeout(r, 600)); return send({ error: "ANTHROPIC_API_KEY is not set in this environment yet." }, 503); }
         if (p === "/settings/writes") { me.writesPaused = Boolean(body.paused); (me as any).writesBlocked = me.writesPaused ? "Writes are paused" : null; return send({ writesPaused: me.writesPaused }); }
         return send({ ok: true });
       });

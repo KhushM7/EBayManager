@@ -4,7 +4,7 @@ import { claudeDailyBudgetUsd } from "./rules";
 import { classifyClaudeError, recordFailure, recordOk } from "./services";
 import { tools } from "./tools";
 
-// Claude, called from the Worker with K's API key. A manual tool-use loop over an allowlist of the tools in
+// Claude, called from the app with K's API key. A manual tool-use loop over an allowlist of the tools in
 // src/tools.ts: none of them can change eBay (propose_* only record proposals for K), every call's cost is
 // logged to claude_usage, and a daily budget stops runs before they start.
 
@@ -75,7 +75,7 @@ export interface AgentResult {
 const MAX_TOOL_RESULT_CHARS = 20_000;
 
 export async function client(env: Env, api?: MessagesApi): Promise<MessagesApi> {
-  if (!api && !env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set on this Worker yet.");
+  if (!api && !env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set in this environment yet.");
   const budget = claudeDailyBudgetUsd(env);
   if (budget <= 0) throw new Error("Claude is switched off for this environment (CLAUDE_DAILY_BUDGET_USD is 0).");
   const spent = await spentTodayUsd(env);

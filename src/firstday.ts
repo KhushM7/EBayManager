@@ -420,7 +420,7 @@ export function settingsFindings(policies: BusinessPolicies | null, seller: Sell
   return f;
 }
 
-/** A `policy` proposal: the return policy that meets K's rule. Applying it is built with Phase 8. */
+/** A `policy` proposal: the return policy that meets K's rule. The write gate has no builder for it yet. */
 async function proposeReturnFix(env: Env, target: { policyId?: string; name: string; itemId?: string }, current: object) {
   const pending = await env.store.proposals.listWhere([
     { f: "kind", op: "=", v: "policy" },

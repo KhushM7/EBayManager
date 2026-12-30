@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { acceptFound, BUNDLE_TODO, bundleTodoClosed, confirmBundle, emptyBundles, evaluate, examples, guide, handleBundles, maxPercent, mergeGroups, ordersWith, reviewBundles, ruleGroups, suggest, tiersFor, unfit, type BundleItem, type BundleState } from "../src/bundles";
+import { acceptFound, BUNDLE_TODO, bundleTodoClosed, confirmBundle, emptyBundles, evaluate, examples, guide, handleBundles, maxPercent, mergeGroups, ordersWith, reachable, reviewBundles, ruleGroups, suggest, tiersFor, unfit, type BundleItem, type BundleState } from "../src/bundles";
 import { decide, hazard, marketState, type MarketState } from "../src/pricing/model";
 import { answerOffer } from "../src/pricing/offers";
 import { promotionAdvice } from "../src/promotion";
@@ -116,6 +116,52 @@ describe("rotation", () => {
   });
 });
 
+describe("a group that has shrunk or is worth too little", () => {
+  const hockey = item("4001", "Pro Hockey Air Hockey Game", { price: 11.99, sensible: 9 });
+  const chess = item("4002", "HTI Traditional Games Chess Set", { price: 1.99, sensible: 1.5 });
+  const draughts = item("4003", "Wooden draughts board game", { price: 4.5, sensible: 3.5 });
+  const books = [item("3001", "Crime paperback", { price: 30 }), item("3002", "Space paperback", { price: 30 })];
+  const active = (days: number) => ({ groupId: "r-board-and-table-games", name: "Board and table games", source: "rules" as const, itemIds: ["4001", "4002", "4003"], tiers: [{ count: 2 as const, percent: 10 }, { count: 3 as const, percent: 15 }], excluded: [], since: NOW - days * DAY, updatedAt: NOW - days * DAY, by: "Khush" });
+
+  it("isn't worth running under £20 in all, and says why", () => {
+    const e = evaluate({ id: "g", name: "g", itemIds: ["4001", "4002"], source: "rules", reason: "", at: 0 }, map([hockey, chess]));
+    expect(e.tiers).toEqual([{ count: 2, percent: 10 }]);
+    expect(e.valid).toBe(false);
+    expect(e.problem).toMatch(/£13\.98 in all, under £20/);
+    expect(evaluate({ id: "g", name: "g", itemIds: ["1001", "1002"], source: "rules", reason: "", at: 0 }, map(games)).problem).toBeNull();
+  });
+
+  it("asks K to turn it off when one sold and the rest are worth too little, and nothing else is ready", () => {
+    const live = map([hockey, chess]);
+    const s: BundleState = { ...emptyBundles(), groups: ruleGroups([hockey, chess], NOW), active: active(34) };
+    const x = suggest(s, live, 0, NOW)!;
+    expect(x).toMatchObject({ action: "off", itemIds: [], tiers: [] });
+    expect(x.why).toMatch(/worth £13\.98.*turn bundle discounts off/);
+  });
+
+  it("swaps to a better group instead when there is one", () => {
+    const live = map([hockey, chess, ...books]);
+    const s: BundleState = { ...emptyBundles(), groups: ruleGroups([hockey, chess, ...books], NOW), active: active(3) };
+    expect(suggest(s, live, 0, NOW)).toMatchObject({ action: "swap", name: "Books" });
+  });
+
+  it("never suggests a group that's worth too little to begin with", () => {
+    expect(suggest({ ...emptyBundles(), groups: ruleGroups([hockey, chess], NOW) }, map([hockey, chess]), 0, NOW)).toBeNull();
+  });
+
+  it("keeps only the tiers a buyer can still reach", () => {
+    const tiers = active(0).tiers;
+    expect(reachable(tiers, [hockey, chess])).toEqual([{ count: 2, percent: 10 }]);
+    expect(reachable(tiers, [hockey, { ...chess, quantity: 2 }])).toEqual(tiers);
+    expect(reachable(tiers, [hockey])).toEqual([]);
+  });
+
+  it("shows the buyer's total with the fee, K's listed total and what K gets", () => {
+    const [e] = examples([hockey, chess], [{ count: 2, percent: 10 }]);
+    expect(e.low).toMatchObject({ full: 15.16, pays: 13.67, saves: 1.49, listed: 13.98, youGet: 12.58 });
+  });
+});
+
 describe("nightly and the page", () => {
   let env: Env;
   beforeEach(async () => {
@@ -164,6 +210,16 @@ describe("nightly and the page", () => {
     await call(`/bundles/groups/${made.id}/dismiss`, {});
     await reviewBundles(env, NOW);
     expect((await call("/bundles")).body.groups.map((g: any) => g.id)).not.toContain(made.id);
+  });
+
+  it("shows a running tier that needs more listings than are left apart from the ones a buyer can reach", async () => {
+    const tiers = [{ count: 2, percent: 5 }, { count: 3, percent: 10 }, { count: 4, percent: 15 }];
+    await env.store.kv.setJson("bundle_assistant", { ...emptyBundles(), active: { groupId: "r-board-and-table-games", name: "Board and table games", source: "rules", itemIds: ["1001", "1002", "1003", "gone"], tiers, excluded: ["2001", "2002"], since: NOW - 5 * DAY, updatedAt: NOW - 5 * DAY, by: "K" } });
+    const v = (await call("/bundles")).body;
+    expect(v.active.tiers).toEqual(tiers.slice(0, 2));
+    expect(v.active.unreachable).toEqual([tiers[2]]);
+    expect(v.active.sold).toBe(1);
+    expect(v.active.examples.map((e: any) => e.count)).toEqual([2, 3]);
   });
 
   it("snoozes a suggestion for two weeks", async () => {

@@ -429,22 +429,8 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Listing facts | Never assumed: every fact has a source (the photo, the owner, or a cited manufacturer page) | `src/drafts.ts`, `src/specs.ts` |
 | Photo edits | Clean up around the item; never change the item itself | `src/drafts.ts` (`ALLOWED_EDITS`) |
 | Postage size on publishing | A posted item (not collection only or courier) needs a postage size before it can be sent for approval | `src/newlisting.ts` |
+| Simple Delivery switch | Once live, one ordinary to-do (Done or Dismiss): switch to Simple Delivery in Seller Hub at the named package size, with a red warning that a smaller size means paying the difference | `src/newlisting.ts` (`simpleDeliveryTodo`) |
 | Buyer's fee (for showing what buyers pay, and taken back out of Trawl's sold prices) | 10p + 7% of the first £20 + 4% to £300 + 2% to £4,000 | `src/buyerfee.ts` |
-
-### Postage size check
-
-Live listings are checked so a parcel never goes out on a letter's postage. Details in
-[listing-assistant.md](listing-assistant.md#postage-size-check).
-
-| Rule | Value | Where |
-| --- | --- | --- |
-| Compared | The listing's postage size on eBay against the item's packed size (confirmed in the Inbox, else New listing's parcel, else the item's own size as a lower bound) | `src/postagecheck.ts` |
-| Royal Mail limits | Letter 24 x 16.5 x 0.5 cm, 100 g; Large letter 35.3 x 25 x 2.5 cm, 750 g; Small parcel 45 x 35 x 16 cm, 2 kg; Medium parcel 61 x 46 x 46 cm, 20 kg | `src/postagecheck.ts` (`TIER_LIMITS`) |
-| Too small | A to-do with one notification, which stays until eBay shows a size that fits or a packed size that fits is confirmed (it can't be dismissed) | `src/postagecheck.ts` |
-| Size unknown | "Check the postage size" for listings from the last 14 days, with one notification, kept the same way | `src/postagecheck.ts` (`NEW_DAYS`) |
-| Two or more sizes too big | An ordinary to-do that can be dismissed | `src/postagecheck.ts` |
-| How often | Every 15 minutes: open to-dos every run; listings under 2 days old hourly, then every 6 hours to 14 days, then daily; at most 10 eBay reads a run | `src/postagecheck.ts` (`POSTAGE_SCHEDULE`) |
-| Changes to eBay | None: the owner or a manager fixes the size on eBay | `src/postagecheck.ts` |
 
 ### Rules the owner can edit in the app
 

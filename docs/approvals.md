@@ -45,8 +45,7 @@ never change eBay. A to-do is something only a person can do, filed by the first
 | --- | --- | --- | --- |
 | Answer | The pricing engine's question, missing measurements, a fault to describe | The answer is saved as the owner's facts for the listing (cited "from you"); an engine question also starts a fresh price check | Owner |
 | Claude can do this | "Let Claude improve this listing" | Runs the Claude listing review, which files ordinary suggestions | Anyone |
-| For you to do | Add photos, turn on Best Offer, set bundle discounts on eBay | Done or Dismiss | Anyone |
-| Postage size | "Postage too small", "Check the postage size", "Switch postage to Simple Delivery" ([postage size check](listing-assistant.md#postage-size-check)) | **Re-check** or **Confirm the packed size**; these can't be dismissed or ticked off | Anyone |
+| For you to do | Add photos, turn on Best Offer, set bundle discounts on eBay, switch a new listing to Simple Delivery at the named package size | Done or Dismiss | Anyone |
 | eBay refused | A change eBay turned down, with each call sent and eBay's reply | Done or Dismiss; for a refused price, **Try again** files the same price as a new suggestion (floor checked again) | Anyone |
 
 - A health flag alone is never a to-do: the sales ladder files the step that can be taken as a suggestion, and

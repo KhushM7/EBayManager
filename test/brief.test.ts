@@ -157,5 +157,7 @@ describe("helpers", () => {
   it("to-do details: lines or sentences as points, the rest and diagnostics apart", () => {
     expect(todoPoints("One. Two. Three. Four.")).toEqual({ points: ["One.", "Two.", "Three."], more: ["Four."], diagnostics: null });
     expect(todoPoints("Line one\nLine two\n--- diagnostics ---\nraw")).toEqual({ points: ["Line one", "Line two"], more: [], diagnostics: "raw" });
+    // A warning line comes out on its own, ahead of the steps, which keep all three places.
+    expect(todoPoints("\u26a0 Mind this.\n1. One\n2. Two\n3. Three")).toEqual({ points: ["1. One", "2. Two", "3. Three"], more: [], diagnostics: null, warnings: ["Mind this."] });
   });
 });

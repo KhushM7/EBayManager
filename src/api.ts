@@ -17,7 +17,6 @@ import { orderLines } from "./store";
 import { jobStatus, startJob } from "./background";
 import { latestReport } from "./firstday";
 import { fileAuditTodos, parsePrice } from "./todos";
-import { isTier, measuredParcel, neededTier, recheckPostage, STICKY_CODES, tierName } from "./postagecheck";
 import { proposeEnginePrice, setOwnPrice } from "./pricing/actions";
 import { getAnsweredQuestions, getSentMessages } from "./ebay/history";
 import { editStyle, getStyle, learnStyle, saveStyle } from "./style";
@@ -412,40 +411,13 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     // The detail as short points, the rest for "Details", and any raw diagnostics apart (src/brief.ts).
     return json(rows.map((t) => ({ ...t, points: todoPoints(t.detail ?? "", DIAGNOSTICS_MARK) })));
   }
-  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|postage|retry)$/);
+  const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|retry)$/);
   if (todoPath && method === "POST") {
     const [, id, action] = todoPath;
     const todo = await env.store.todos.get(id);
     if (!todo) return json({ error: "Not found" }, 404);
     if (todo.status !== "open") return json({ error: "Already dealt with" }, 409);
     const now = Date.now();
-    // A postage size too small, or not verified (src/postagecheck.ts): it can't be closed by hand. Done re-checks
-    // the listing on eBay, and closes it only if the size now fits; a measured packed size can be confirmed instead.
-    if (STICKY_CODES.includes(todo.code) && todo.item_id) {
-      const itemId = todo.item_id;
-      if (action === "dismiss") return json({ error: "This one stays until the postage size is right: fix it in Seller Hub and tap Re-check, or confirm the packed size." }, 409);
-      if (action === "done") {
-        return run(async () => {
-          const r = await recheckPostage(env, itemId, now);
-          const after = await env.store.todos.get(id);
-          return after?.status === "open" ? json({ error: r.note }, 409) : json({ ok: true, note: r.note });
-        });
-      }
-      if (action === "postage") {
-        const b = await body(request);
-        const parcel = measuredParcel(b);
-        if (typeof parcel === "string") return json({ error: parcel }, 400);
-        if (b.listed != null && b.listed !== "" && !isTier(b.listed)) return json({ error: "Choose the size the listing is set to on eBay" }, 400);
-        return run(async () => {
-          await env.store.listings.putPostage(itemId, { verified: { ...parcel, by: user.name, at: now } });
-          const r = await recheckPostage(env, itemId, now, isTier(b.listed) ? { confirmListed: { tier: b.listed, by: user.name } } : {});
-          const after = await env.store.todos.get(id);
-          const saved = `Saved: packed ${parcel.lengthCm} x ${parcel.widthCm} x ${parcel.heightCm} cm, ${parcel.weightKg} kg, which needs ${tierName(neededTier({ sides: [parcel.lengthCm, parcel.widthCm, parcel.heightCm], kg: parcel.weightKg }))}.`;
-          return after?.status === "open" ? json({ error: `${saved} ${r.note}` }, 409) : json({ ok: true, note: `${saved} ${r.note}` });
-        });
-      }
-    }
-    if (action === "postage") return json({ error: "This to-do isn't about a postage size" }, 400);
     if (action === "done" || action === "dismiss") {
       await env.store.todos.close(id, action === "done" ? "done" : "dismissed", user.name, now);
       if (BUNDLE_TODO_CODES.includes(todo.code)) await bundleTodoAction(env, todo, action, user.name, now);

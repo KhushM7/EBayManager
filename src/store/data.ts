@@ -152,34 +152,7 @@ export interface ItemSettings {
   own_checked_at?: number | null;
 }
 
-/** A packed parcel as a person measured it. */
-export interface MeasuredParcel {
-  lengthCm: number;
-  widthCm: number;
-  heightCm: number;
-  weightKg: number;
-}
-
-/** The postage-size check's record for one listing (src/postagecheck.ts). */
-export interface PostageCheckRow {
-  item_id: string;
-  /** When eBay's listing was last read for it. */
-  checked_at?: number | null;
-  /** The postage size the listing showed then (null: none the app can read), and what eBay's settings were. */
-  listed_tier?: string | null;
-  listed_label?: string | null;
-  listed_fingerprint?: string | null;
-  /** The size the item needs, and where that came from, at that check. */
-  needed_tier?: string | null;
-  needed_source?: string | null;
-  verdict?: string | null;
-  /** The packed size a person confirmed: it overrides every estimate. */
-  verified?: (MeasuredParcel & { by: string; at: number }) | null;
-  /** The size a person said the listing is set to on eBay, for when eBay's reply doesn't show one; tied to eBay's settings then. */
-  confirmed_listed?: { tier: string; fingerprint: string; by: string; at: number } | null;
-}
-
-const minIso =(a: string | null | undefined, b: string | null | undefined) => (!a ? b ?? null : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
+const minIso = (a: string | null | undefined, b: string | null | undefined) => (!a ? b ?? null : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
 
 export function listingsRepo(docs: DocStore) {
   const L = "listings" as const;
@@ -295,19 +268,6 @@ export function listingsRepo(docs: DocStore) {
         ...(s.notes != null ? { notes: s.notes } : {}),
         collection_only: s.collection_only ? 1 : 0,
       }));
-    },
-    /** The postage-size check's record for a listing (src/postagecheck.ts): what it last saw, and what a person confirmed. */
-    getPostage: async (itemId: string): Promise<PostageCheckRow | null> => {
-      const d = await docs.get<any>(L, "postage", itemId);
-      return d ? (strip(d) as PostageCheckRow) : null;
-    },
-    async postageAll(): Promise<Map<string, PostageCheckRow>> {
-      const rows = await docs.query<any>(L, { where: [{ f: "type", op: "=", v: "postage_check" }] });
-      return new Map(rows.map((d) => [d.item_id, strip(d) as PostageCheckRow]));
-    },
-    /** Merges into the record: fields given replace, others are kept. */
-    async putPostage(itemId: string, fields: Partial<Omit<PostageCheckRow, "item_id">>) {
-      await mutate(docs, L, "postage", itemId, (cur) => ({ ...(cur ?? { id: "postage", pk: itemId, type: "postage_check", item_id: itemId }), ...fields }));
     },
     getSpecs: async (itemId: string, title: string): Promise<string | null> => {
       const d = await docs.get<any>(L, "specs", itemId);

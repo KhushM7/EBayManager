@@ -177,6 +177,6 @@ describe("planning the postage", () => {
     await savePostage(env, id, { cost: 5.5, postcode: "SW1A 1AA", parcel: { lengthCm: 42, widthCm: 33, heightCm: 30, weightKg: 4.4 } });
     const p = listingPayload((await env.store.drafts.get(id))!);
     expect(p.afterPublish).toMatchObject({ code: "simple_delivery", title: "Switch postage to Simple Delivery: Medium parcel, up to 10 kg" });
-    expect(p.afterPublish!.detail).toMatch(/Under Postage, choose Buyer pays postage/);
+    expect(p.afterPublish!.detail).toMatch(/Package size: Medium parcel, up to 10 kg \(61 x 46 x 46 cm\)/);
   });
 });

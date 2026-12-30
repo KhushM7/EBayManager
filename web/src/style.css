@@ -967,6 +967,20 @@ blockquote.quote {
   font-size: var(--fs-sm);
   font-weight: 550;
 }
+/* A to-do line not to be missed (web/src/todos.tsx, Warning): red, bold, a little bigger than the body */
+.todo-warning {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  color: var(--red);
+  background: var(--red-soft);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
 .todo-points {
   margin: 8px 0;
   padding-left: 18px;

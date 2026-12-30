@@ -161,7 +161,7 @@ async function priceComponent(env: Env, identity: Identity, c: Component, input:
   // matching pass below still grades every title against this exact product, so a broad search can't price it
   // from different things.
   const searched = [c.query];
-  const words = (q: string) => q.toLowerCase().split(/s+/).filter(Boolean);
+  const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
   const empty: string[][] = gathered.length ? [] : [words(c.query)];
   for (const q of c.alternates ?? []) {
     if (gathered.length >= ENOUGH_SALES) break;

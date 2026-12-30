@@ -312,6 +312,27 @@ describe("other names for the same product", () => {
     await priceItem({ store: memoryStore(), EBAY_ENV: "sandbox", COMPSAPI_KEY: "ck", ANTHROPIC_API_KEY: "k" } as Env, { title: "Thing 1", postage: 0 }, api);
     expect(queries).toEqual(["thing 1"]);
   });
+
+  it("skips another name that only adds words to a search that found nothing", async () => {
+    const queries: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const u = new URL(String(url));
+        if (!u.hostname.includes("compsapi")) return new Response("no", { status: 500 });
+        queries.push(u.searchParams.get("q") ?? "");
+        return Response.json({ items: [] });
+      }),
+    );
+    const { api } = fakeClaude((system) =>
+      system.includes("identify")
+        ? { product: "Lego set 10234", group: "toys", condition: "used", fault: "none", keyFacts: [], priceable: true, question: null, components: [{ name: "Lego set", query: "lego set 10234", valued: true, alternates: ["lego set 10234 boxed", "lego 10234 opera house"] }] }
+        : { exact: [], close: [] },
+    );
+    await priceItem({ store: memoryStore(), EBAY_ENV: "sandbox", COMPSAPI_KEY: "ck", ANTHROPIC_API_KEY: "k" } as Env, { title: "Lego set 10234", postage: 0 }, api);
+    // Searches need every word, so "lego set 10234 boxed" can't find what "lego set 10234" didn't.
+    expect(queries).toEqual(["lego set 10234", "lego 10234 opera house"]);
+  });
 });
 
 describe("pricing an item end to end", () => {

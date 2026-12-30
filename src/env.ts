@@ -29,10 +29,10 @@ export interface Env {
   enqueue?: (message: { jobId: string }) => void | Promise<void>;
   /** Azure's logger for this invocation (src/log.ts). Unset in tests. */
   logSink?: (level: "info" | "warn" | "error", line: string) => void;
-  /** K's operations key: reads /health (X-Health-Key). On Sandbox only, also a test sign-in. */
+  /** The owner's operations key: reads /health (X-Health-Key). On Sandbox only, also a test sign-in. */
   DASHBOARD_KEY: string;
   /**
-   * The people who may sign in, with their authenticator secrets (JSON, src/auth/people.ts). Set only by K with
+   * The people who may sign in, with their authenticator secrets (JSON, src/auth/people.ts). Set only by the owner with
    * scripts/people.mjs, through Key Vault. Unset or malformed: nobody can sign in.
    */
   PEOPLE?: string;
@@ -40,7 +40,7 @@ export interface Env {
   SIGNIN_PATH?: string;
   /** VAPID key pair as a P-256 private JWK, for Web Push. */
   VAPID_KEY?: string;
-  /** K's Anthropic API key, for the audit and nightly triage. */
+  /** The owner's Anthropic API key, for the audit and nightly triage. */
   ANTHROPIC_API_KEY?: string;
   /** Lowers the Claude daily budget for this environment; "0" stops Claude (src/rules.ts, claudeDailyBudgetUsd). */
   CLAUDE_DAILY_BUDGET_USD?: string;
@@ -53,7 +53,7 @@ export interface Env {
   /** Third-party sold-price data (optional): Trawl and CompsAPI keys. Search words only are sent. */
   TRAWL_API_KEY?: string;
   COMPSAPI_KEY?: string;
-  /** K's second free-plan keys: used once the first key's monthly searches run out (src/solddata.ts). */
+  /** The second free-plan keys: used once the first key's monthly searches run out (src/solddata.ts). */
   TRAWL_API_KEY_2?: string;
   COMPSAPI_KEY_2?: string;
   /** Parcel2Go API credentials for postage quotes on new listings (src/postage.ts); "true" uses their sandbox. */

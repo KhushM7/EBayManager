@@ -2,10 +2,10 @@ import type { Env } from "./env";
 import { isJpeg, jpegSize, stripJpegMetadata } from "./photos";
 import { watched } from "./services";
 
-// The photo AI tools (docs/imageai.md, K's decision 2026-11-13): background removal, spot removal of clutter
-// and upscale, run by K's own container (imageai/) on Azure Container Apps, scaled to zero so it costs nothing
+// The photo AI tools (docs/imageai.md): background removal, spot removal of clutter
+// and upscale, run by the app's own container (imageai/) on Azure Container Apps, scaled to zero so it costs nothing
 // unless one of these is used. The app checks the photo, strips its metadata (no location) and forwards it with
-// the shared key; only the photo goes, never anything about K or a buyer. Nothing is stored there.
+// the shared key; only the photo goes, never anything about the seller or a buyer. Nothing is stored there.
 //
 // POST /api/photo-ai/{op}, multipart: image (JPEG or PNG, long side <= 2400) and, for erase, mask (PNG, same
 // size, white = remove). 200: the edited photo (PNG with alpha for remove_background, else JPEG) with X-Edit.

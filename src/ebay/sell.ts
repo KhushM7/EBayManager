@@ -7,7 +7,7 @@ import { watched } from "../services";
 // Read-only REST calls to the Sell APIs (Fulfillment orders, Analytics traffic). GET only; nothing here
 // changes the account, and the read-only scopes cover both.
 
-/** `watch: false` keeps a refusal out of the service check: a permission K hasn't given yet isn't eBay being down. */
+/** `watch: false` keeps a refusal out of the service check: a permission not given yet isn't eBay being down. */
 export async function sellGet(env: Env, path: string, opts: { watch?: boolean } = {}): Promise<any> {
   assertRest("GET", `${ebayHosts(env).api}${path}`);
   const token = await userToken(env);
@@ -32,7 +32,21 @@ export interface Order {
   fees: number | null;
   currency: string | null;
   status: string | null;
-  items: { itemId: string; title: string; quantity: number; price: number | null }[];
+  /**
+   * price is eBay's lineItemCost: the price before any discount. discount is what came off the line (eBay's
+   * discountedLineItemCost, else its appliedPromotions): 0 when eBay listed none, null when it didn't say.
+   */
+  items: { itemId: string; title: string; quantity: number; price: number | null; discount?: number | null }[];
+}
+
+/** What came off an order line, from eBay's own fields (Fulfillment API LineItem). Null when eBay didn't say. */
+export function lineDiscount(li: any): number | null {
+  const cost = li?.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null;
+  const after = li?.discountedLineItemCost?.value != null ? Number(li.discountedLineItemCost.value) : null;
+  if (cost != null && after != null && Number.isFinite(cost - after)) return Math.max(0, Math.round((cost - after) * 100) / 100);
+  if (!Array.isArray(li?.appliedPromotions)) return null;
+  const off = li.appliedPromotions.reduce((s: number, p: any) => s + (Number(p?.discountAmount?.value) || 0), 0);
+  return Math.round(off * 100) / 100;
 }
 
 export function toOrder(o: any): Order {
@@ -43,12 +57,17 @@ export function toOrder(o: any): Order {
     fees: o.totalMarketplaceFee?.value != null ? Number(o.totalMarketplaceFee.value) : null,
     currency: o.pricingSummary?.total?.currency ?? null,
     status: o.orderFulfillmentStatus ?? null,
-    items: (o.lineItems ?? []).map((li: any) => ({
-      itemId: String(li.legacyItemId ?? li.lineItemId),
-      title: String(li.title ?? ""),
-      quantity: Number(li.quantity ?? 1),
-      price: li.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null,
-    })),
+    items: (o.lineItems ?? []).map((li: any) => {
+      const discount = lineDiscount(li);
+      return {
+        itemId: String(li.legacyItemId ?? li.lineItemId),
+        title: String(li.title ?? ""),
+        quantity: Number(li.quantity ?? 1),
+        price: li.lineItemCost?.value != null ? Number(li.lineItemCost.value) : null,
+        // Only when eBay said: an order with no word on discounts counts neither for nor against the bundle setting.
+        ...(discount == null ? {} : { discount }),
+      };
+    }),
   };
 }
 
@@ -94,7 +113,7 @@ export function parseTraffic(data: any): { itemId: string; views: number; impres
   }));
 }
 
-// --- First-day audit and promotion research (Phase 7): Account, Marketing and Recommendation reads ---
+// --- First-day audit and promotion research: Account, Marketing and Recommendation reads ---
 
 /** The Recommendation API's find call is a read sent as POST (it takes a list of listing IDs). */
 async function sellFind(env: Env, path: string, body: unknown): Promise<any> {
@@ -207,14 +226,14 @@ export interface Campaign {
   fundingModel: string | null;
 }
 
-/** K's running Promoted Listings campaigns. */
+/** The seller's running Promoted Listings campaigns. */
 export async function getCampaigns(env: Env): Promise<Campaign[]> {
   const data = await sellGet(env, `/sell/marketing/v1/ad_campaign?campaign_status=RUNNING&limit=100`);
   return (data.campaigns ?? []).map((c: any) => ({ campaignId: String(c.campaignId), campaignName: String(c.campaignName ?? ""), fundingModel: c.fundingStrategy?.fundingModel ? String(c.fundingStrategy.fundingModel) : null }));
 }
 
 /**
- * Listings eBay will let K send an offer to watchers for (Negotiation API findEligibleItems): they have
+ * Listings eBay will let the seller send an offer to watchers for (Negotiation API findEligibleItems): they have
  * interested buyers and no offer already out. Read only.
  */
 export async function getEligibleForOffers(env: Env): Promise<EligibleForOffers> {
@@ -290,3 +309,4 @@ export async function getAdRecommendations(env: Env, listingIds: string[]): Prom
   }
   return out;
 }
+

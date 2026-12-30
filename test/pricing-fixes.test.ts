@@ -1,4 +1,4 @@
-// K's fixes of 2026-11-05: a known minor fault, no comparable sales (K's own price), readable waits, postage
+// Pricing fixes: a known minor fault, no comparable sales (an own price), readable waits, postage
 // above the typical, and no repeated proposals while changes are off.
 import { describe, expect, it } from "vitest";
 import { daysText, decide, listed, marketState, type MarketSale } from "../src/pricing/model";
@@ -35,7 +35,7 @@ describe("a spares item with one known, simple fault", () => {
 });
 
 describe("no comparable sales", () => {
-  it("asks K for a price, saying why, instead of asking for the model", () => {
+  it("asks the owner for a price, saying why, instead of asking for the model", () => {
     const empty = marketState([], [], { now: NOW });
     const d = decide({ market: empty, costs: { postage: 10 } });
     expect(d).toMatchObject({ strategy: "ask", reason: "no_sales", question: expect.stringMatching(/What price do you want for it\?$/) });
@@ -55,7 +55,7 @@ describe("no comparable sales", () => {
     ]);
   });
 
-  it("reads a price from K's answer", () => {
+  it("reads a price from the owner's answer", () => {
     expect(parsePrice("£65")).toBe(65);
     expect(parsePrice("about 59.50 I think")).toBe(59.5);
     expect(parsePrice("1,250")).toBe(1250);
@@ -63,7 +63,7 @@ describe("no comparable sales", () => {
     expect(parsePrice("0")).toBeNull();
   });
 
-  it("treats K's own price as the engine's, so the normal price proposal accepts it and nothing else", async () => {
+  it("treats the owner's own price as the engine's, so the normal price proposal accepts it and nothing else", async () => {
     const env = { store: memoryStore() } as Env;
     const own = ownPriceResult({ title: "Techlink Arena AA110B TV Stand", postage: 18 }, 65);
     expect(own.decision).toMatchObject({ strategy: "own", price: 65, total: 83, options: [] });
@@ -73,7 +73,7 @@ describe("no comparable sales", () => {
   });
 });
 
-describe("what K reads", () => {
+describe("what the owner reads", () => {
   it("gives no wait estimate past a year", () => {
     expect(daysText(26630)).toBe("no reliable estimate (over a year at today's demand)");
     expect(daysText(Infinity)).toMatch(/no reliable estimate/);
@@ -107,7 +107,7 @@ describe("postage above the typical", () => {
 });
 
 describe("no repeated proposals while changes are off", () => {
-  it("finds listings with a recent listing edit or price change, including dry runs K agreed to", async () => {
+  it("finds listings with a recent listing edit or price change, including dry runs agreed to", async () => {
     const env = { store: memoryStore() } as Env;
     const p = (id: string, kind: string, item: string, status: string, ageDays: number) =>
       seedProposal(env.store, { id, kind, item_id: item, status, created_at: NOW - ageDays * DAY, expires_at: NOW + DAY, dry_run: 1 });
@@ -139,12 +139,12 @@ describe("no repeated proposals while changes are off", () => {
   });
 });
 
-describe("a listing on K's own price isn't forgotten", () => {
+describe("a listing on an own price isn't forgotten", () => {
   const input = { title: "Techlink Arena AA110B TV Stand", postage: 18 };
   const noMarket = async (): Promise<PriceResult> => ({ at: NOW, identity: {} as any, components: [], method: "single", decision: { strategy: "ask", price: null, total: null, options: [], why: "", confidence: 0, reason: "no_sales" } });
   const market = async (): Promise<PriceResult> => ({ at: NOW, identity: {} as any, components: [], method: "single", decision: { strategy: "compete", price: 49.99, total: 55, options: [], why: "Sales clear at £55.00.", confidence: 0.5 } });
 
-  it("looks for a market about once a week, and keeps K's price while there's none", async () => {
+  it("looks for a market about once a week, and keeps the own price while there's none", async () => {
     const env = { store: memoryStore() } as Env;
     await env.store.listings.setOwnPrice("1", 65, NOW - 7 * DAY);
     let looked = 0;
@@ -156,7 +156,7 @@ describe("a listing on K's own price isn't forgotten", () => {
     expect(looked).toBe(1);
   });
 
-  it("lifts K's price and competes as soon as comparable sales appear", async () => {
+  it("lifts the own price and competes as soon as comparable sales appear", async () => {
     const env = { store: memoryStore() } as Env;
     await env.store.listings.setOwnPrice("1", 65, NOW - 10 * DAY);
     const r = await priceOwned(env, "1", input, (await env.store.listings.getSettings("1"))!, market, NOW);

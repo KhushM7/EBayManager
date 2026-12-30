@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryStore } from "../src/store";
 import { withEbayTokens } from "./fixtures";
 import type { Env } from "../src/env";
-import { estimate, parseCompsApi, parseTrawl, QuotaReached, searchSold, wordsFromTitle, type SoldSale } from "../src/solddata";
+import { parseCompsApi, parseTrawl, QuotaReached, searchSold, wordsFromTitle, type SoldSale } from "../src/solddata";
 
 const sale = (price: number, extra: Partial<SoldSale> = {}): SoldSale => ({
   provider: "trawl",
@@ -25,10 +25,10 @@ describe("parsing", () => {
         { title: "B", sale_price: 140, shipping_price: null, condition: "used", buying_format: "Best Offer", item_link: "u2" },
       ],
     });
-    // Buyer Protection fee taken out: (120 - 0.75) / 1.04, (140 - 0.75) / 1.04.
+    // Buyer Protection fee taken out: 20 + (120 - 21.50) / 1.04, 20 + (140 - 21.50) / 1.04.
     expect(out.map((s) => [s.price, s.shipping, s.bestOffer])).toEqual([
-      [114.66, 0, false],
-      [133.89, null, "listed"],
+      [114.71, 0, false],
+      [133.94, null, "listed"],
     ]);
     expect(parseTrawl({ currency: "USD", results: [{ title: "x", sale_price: 1 }] })).toEqual([]);
   });
@@ -52,29 +52,26 @@ describe("Buyer Protection fee", () => {
   it("takes eBay's fee back out of Trawl's UK prices", async () => {
     const { withoutBuyerFee } = await import("../src/solddata");
     // Same listings seen in both providers on 2026-11-03: CompsAPI £34.99 vs Trawl £37.09, £29.99 vs £31.89.
-    expect(withoutBuyerFee(37.09)).toBeCloseTo(34.94, 2);
-    expect(withoutBuyerFee(31.89)).toBeCloseTo(29.94, 2);
-    // Above £300 the fee is 2% on the rest: an item of £500 pays 0.75 + 12 + 4 = £16.75.
-    expect(withoutBuyerFee(516.75)).toBeCloseTo(500, 2);
+    expect(withoutBuyerFee(37.09)).toBe(34.99);
+    expect(withoutBuyerFee(31.89)).toBe(29.99);
+    // Above £300 the fee is 2% on the rest: an item of £500 pays 0.10 + 1.40 + 11.20 + 4 = £16.70.
+    expect(withoutBuyerFee(516.7)).toBe(500);
+  });
+
+  it("is the exact inverse of what buyers pay (src/buyerfee.ts)", async () => {
+    const { withoutBuyerFee } = await import("../src/solddata");
+    const { buyerPays } = await import("../src/buyerfee");
+    for (const x of [0.01, 1, 2, 4.99, 19.99, 20, 20.01, 25, 299.99, 300, 300.01, 1000, 3999.99, 4000, 4500])
+      expect(withoutBuyerFee(buyerPays(x))).toBe(x);
+    expect(withoutBuyerFee(2.24)).toBe(2);
+    expect(withoutBuyerFee(5.45)).toBe(5);
+    expect(withoutBuyerFee(10.8)).toBe(10);
+    // Never negative: nothing left once the fixed 10p is taken.
+    for (const x of [0, 0.05, 0.1, -3]) expect(withoutBuyerFee(x)).toBe(0);
   });
 });
 
-describe("estimate", () => {
-  it("drops junk titles, outliers and Best Offers with only a listed price", () => {
-    const sales = [
-      ...[100, 105, 110, 115, 120].map((p) => sale(p)),
-      sale(900),
-      sale(20, { title: "Sony WH-1000XM4 spares or repair faulty" }),
-      sale(150, { bestOffer: "listed" }),
-      sale(98, { bestOffer: true }),
-    ];
-    const e = estimate(sales);
-    expect(e.count).toBe(6);
-    expect(e.median).toBe(107.5);
-    expect(e.excluded).toBe(3);
-    expect(e.bestOfferShare).toBeCloseTo(2 / 9, 2);
-  });
-
+describe("search words", () => {
   it("makes search words from a title", () => {
     expect(wordsFromTitle("TEST Sony WH-1000XM4 Headphones Black, Boxed - Excellent condition")).toBe("Sony WH-1000XM4 Headphones Black");
   });

@@ -1,5 +1,5 @@
-// Remote go-live checks against a deployed environment (docs/go-live-tests.md, sections A, B and C, plus the
-// Azure settings from docs/architecture.md). Read-only: it signs nobody in and changes nothing.
+// Remote health and security checks against a deployed environment (the hidden site, headers, HTTPS, eBay's
+// deletion endpoint, the environment's settings, and the Azure settings from docs/architecture.md). Read-only: it signs nobody in and changes nothing.
 //   node scripts/check-production.mjs              (production; reads .prod.vars)
 //   node scripts/check-production.mjs sandbox      (sandbox; reads .dev.vars)
 import { createHash } from "node:crypto";
@@ -20,7 +20,7 @@ const check = (id, ok, detail = "") => {
 const get = (path, init = {}) => fetch(URL_ + path, { redirect: "manual", ...init });
 
 const health = await (await get("/health", { headers: { "X-Health-Key": vars.DASHBOARD_KEY ?? "" } })).json().catch(() => ({}));
-// Since go-live (2026-11-07) production runs in approval mode: every eBay change still needs K's approval.
+// Since go-live (2026-11-07) production runs in approval mode: every eBay change still needs approval.
 if (env === "production") check("A6  production runs in approval mode (or read-only)", health.ebayEnv === "production" && ["approval", "off"].includes(health.writeMode), JSON.stringify(health));
 else check("A6  sandbox reports itself", health.ebayEnv === "sandbox", JSON.stringify(health));
 

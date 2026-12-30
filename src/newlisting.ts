@@ -8,20 +8,21 @@ import { verifyNewListing } from "./ebay/write";
 import { lookupSpecs } from "./specs";
 import { priceItem } from "./pricing/engine";
 import { proposeAndNotify } from "./proposals";
+import { briefText, changeFor, emptyBrief, WARNING_MARK, type Brief } from "./brief";
 import { getStyle } from "./style";
 import { COLLECTION_OFFERED_BY_DEFAULT } from "./rules";
 import { parcelQuotes, recommendSize, sizeByCode, sizeName, SIMPLE_DELIVERY_MAX_PRICE, type Parcel } from "./postage";
 
 // Add Listing, steps L2 to L5 (docs/add-listing.md). From a draft's photos to a `create_listing` label:
 // - review: Claude (Sonnet) looks at the photos (sent as image data; they never get a public address), says
-//   what the item is, which shots are missing, what the photos show, and asks only what K alone knows;
+//   what the item is, which shots are missing, what the photos show, and asks only what the seller alone knows;
 //   eBay suggests categories; published specs are looked up only for an exactly identified product.
-// - facts: K's own answers, condition always K's.
+// - facts: the seller's own answers, condition always theirs.
 // - compose: the title, description and item specifics, written only from facts with a source. The code drops
-//   any specific whose value isn't found in its stated source (a photo, K's facts, or a published-spec page).
-// - price: the pricing engine on the draft; K picks one of its prices, or sets an own price when nothing
+//   any specific whose value isn't found in its stated source (a photo, the seller's facts, or a published-spec page).
+// - price: the pricing engine on the draft; the seller picks one of its prices, or sets an own price when nothing
 //   comparable has sold (the same rule as for live listings).
-// - postage: Parcel2Go quotes for eBay's Simple Delivery carriers, or K's own figure; collection options.
+// - postage: Parcel2Go quotes for eBay's Simple Delivery carriers, or the seller's own figure; collection options.
 // - submit: eBay's check (VerifyAddFixedPriceItem), then a create_listing proposal. Publishing happens only
 //   when one of the three approves it, through the write gate, which uploads the photos and lists the item.
 
@@ -103,7 +104,7 @@ export function cleanReview(out: any, photos: number, at: number): DraftReview {
   };
 }
 
-/** Step L2: what the photos show, the questions for K, eBay's categories, and published specs if exact. */
+/** Step L2: what the photos show, the questions for the seller, eBay's categories, and published specs if exact. */
 export async function reviewDraft(env: Env, id: string, api?: MessagesApi): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   if (!d || d.status !== "open") throw new Error("Draft not found, or already submitted.");
@@ -158,7 +159,7 @@ export function fitTitle(raw: unknown, max = 80): string {
   return cut.replace(/(\s+(and|with|for|or|in|of|the|a|&|\+|-|,|\/))+$/i, "").replace(/[,\-/&+]+$/, "").trim();
 }
 
-// ---------------------------------------------------------------- L2: K's facts
+// ---------------------------------------------------------------- L2: the seller's facts
 
 export function cleanFacts(b: any, review: DraftReview | null | undefined): DraftFacts {
   const t = (v: unknown) => clip(v, 600) || null;
@@ -178,7 +179,7 @@ export function cleanFacts(b: any, review: DraftReview | null | undefined): Draf
   };
 }
 
-/** K's facts as text, every line "from you". */
+/** The seller's facts as text, every line "from you". */
 export function factsText(f: DraftFacts | null | undefined, review: DraftReview | null | undefined): string {
   if (!f) return "";
   const lines = [
@@ -199,7 +200,7 @@ export async function saveFacts(env: Env, id: string, b: any): Promise<DraftRow>
   return (await env.store.drafts.patch(id, { facts: cleanFacts(b, d.review) }, Date.now()))!;
 }
 
-/** K picks one of eBay's suggested categories; its item specifics are read for it. */
+/** The seller picks one of eBay's suggested categories; its item specifics are read for it. */
 export async function chooseCategory(env: Env, id: string, categoryId: string): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   const category = d?.categories?.find((c) => c.id === categoryId);
@@ -217,7 +218,7 @@ const contains = (hay: string, needle: string) => squash(needle).length > 0 && s
 
 /**
  * Keeps only item specifics whose every value is found in the source they name (docs/add-listing.md,
- * "never assume"): a photo's facts, K's facts, or the published-spec page given. Names must be the category's
+ * "never assume"): a photo's facts, the seller's facts, or the published-spec page given. Names must be the category's
  * specifics; selection-only ones must use eBay's values. Returns what was kept, and why the rest was dropped.
  */
 export function sourcedSpecifics(
@@ -301,7 +302,7 @@ const COMPOSE_SCHEMA = {
   },
 } as const;
 
-/** Step L3: the title, description and sourced item specifics, from the review, K's facts and the specs. */
+/** Step L3: the title, description and sourced item specifics, from the review, the seller's facts and the specs. */
 export async function composeDraft(env: Env, id: string, api?: MessagesApi): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   if (!d || d.status !== "open") throw new Error("Draft not found, or already submitted.");
@@ -311,8 +312,8 @@ export async function composeDraft(env: Env, id: string, api?: MessagesApi): Pro
   const fromK = factsText(d.facts, d.review);
   const specs = d.specs?.specs ?? [];
   const style = await getStyle(env).catch(swallow(env, "draft.style"));
-  // K's standing rules for listings (src/guidance.ts): wording rules join the system prompt; K's standing facts
-  // are K's facts like any other, so a specific may cite them.
+  // The owner's standing rules for listings (src/guidance.ts): wording rules join the system prompt; standing facts
+  // are the seller's facts like any other, so a specific may cite them.
   const rules = await getRules(env);
   const standing = standingFacts(rules);
   const prompt = [
@@ -338,7 +339,7 @@ export async function composeDraft(env: Env, id: string, api?: MessagesApi): Pro
   return (await env.store.drafts.patch(id, { listing }, Date.now()))!;
 }
 
-/** K's edits to the listing text: title, description, removing a specific, or adding one (from K). */
+/** The seller's edits to the listing text: title, description, removing a specific, or adding one (from the seller). */
 export async function editListing(env: Env, id: string, b: any): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   if (!d?.listing) throw new Error("Write the listing first.");
@@ -370,7 +371,7 @@ export function descriptionHtml(text: string): string {
 
 // ---------------------------------------------------------------- L4: price
 
-/** Step L4: the pricing engine on the draft. Nothing is chosen until K picks one of its prices. */
+/** Step L4: the pricing engine on the draft. Nothing is chosen until the seller picks one of its prices. */
 export async function priceDraft(env: Env, id: string, api?: MessagesApi): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   if (!d || d.status !== "open") throw new Error("Draft not found, or already submitted.");
@@ -406,7 +407,7 @@ export async function priceDraft(env: Env, id: string, api?: MessagesApi): Promi
     // The figures behind it, for a person to judge the estimate (a single item; a bundle is the sum of its parts).
     summary: r.components.length === 1 ? r.components[0].summary : null,
   };
-  // A price picked from an earlier check that the engine no longer offers is cleared, so K picks again; a
+  // A price picked from an earlier check that the engine no longer offers is cleared, so the seller picks again; a
   // person's own figure stays.
   const offered = [x.price, ...x.options.map((o) => o.price)].filter((v): v is number => v != null);
   const stale = d.price?.kind === "engine" && !offered.some((e) => Math.abs(d.price!.value - e) <= e * 0.01);
@@ -416,8 +417,8 @@ export async function priceDraft(env: Env, id: string, api?: MessagesApi): Promi
 /**
  * The price chosen: one of the engine's (within 1%), or a person's own. The engine's figure is an estimate,
  * most of all when it had to adjust different-condition comparables (a used item where only new ones sell), so
- * whoever lists the item may overrule it after reading the summary (K, 2026-11-15): "adjusted" when the engine
- * gave a price, "own" when nothing comparable has sold. Never below K's floor; the listing still needs approval.
+ * whoever lists the item may overrule it after reading the summary: "adjusted" when the engine
+ * gave a price, "own" when nothing comparable has sold. Never below the floor; the listing still needs approval.
  */
 export async function choosePrice(env: Env, id: string, b: any): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
@@ -441,7 +442,7 @@ export async function choosePrice(env: Env, id: string, b: any): Promise<DraftRo
 
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$/i;
 
-/** K's postage choice: a quote, or K's own figure; collection offered or collection only; the item's postcode. */
+/** The seller's postage choice: a quote, or their own figure; collection offered or collection only; the item's postcode. */
 export async function savePostage(env: Env, id: string, b: any): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
   if (!d) throw new Error("Draft not found");
@@ -460,7 +461,7 @@ export async function savePostage(env: Env, id: string, b: any): Promise<DraftRo
     carrier: clip(b.carrier, 40) || null,
     service: clip(b.service, 80) || null,
     source: b.source === "parcel2go" ? ("parcel2go" as const) : ("you" as const),
-    // Collection is offered unless K turned it off (DEFAULT_SHIPPING).
+    // Collection is offered unless the seller turned it off (DEFAULT_SHIPPING).
     collectionOffered: collectionOnly || (b.collectionOffered == null ? COLLECTION_OFFERED_BY_DEFAULT : b.collectionOffered === true),
     collectionOnly,
     postcode,
@@ -469,7 +470,7 @@ export async function savePostage(env: Env, id: string, b: any): Promise<DraftRo
   return (await env.store.drafts.patch(id, { postage, parcel }, Date.now()))!;
 }
 
-/** The mode and size saved with postage: K's size from eBay's list when chosen, else the one the parcel fits. */
+/** The mode and size saved with postage: the seller's size from eBay's list when chosen, else the one the parcel fits. */
 function postageChoice(b: any, parcel: Parcel | null, price: number | null) {
   const chosen = sizeByCode(b?.size);
   if (b?.mode === "courier") return { mode: "courier" as const, size: null, sizeBy: "you" as const };
@@ -550,10 +551,10 @@ export function postageMode(parcel: Parcel, price: number | null | undefined) {
 }
 
 /**
- * Step L4, postage, done for K: the packed parcel worked out from the specs, the photos and K's facts (Sonnet,
+ * Step L4, postage, done for the seller: the packed parcel worked out from the specs, the photos and the seller's facts (Sonnet,
  * about 1 to 2p), the Simple Delivery size it fits (or a courier when it fits none), live quotes for it, and the
- * postage filled in from the cheapest quote with K's remembered postcode. K checks it, changes the size or the
- * measurements if needed, and moves on. When the size can't be worked out, K is asked for the measurements.
+ * postage filled in from the cheapest quote with the remembered postcode. The seller checks it, changes the size or the
+ * measurements if needed, and moves on. When the size can't be worked out, the seller is asked for the measurements.
  */
 export async function planPostage(env: Env, id: string, api?: MessagesApi): Promise<DraftRow> {
   const d = await env.store.drafts.get(id);
@@ -592,7 +593,7 @@ export async function planPostage(env: Env, id: string, api?: MessagesApi): Prom
   } catch (e) {
     quotes = { at: Date.now(), quotes: [], error: e instanceof Error ? e.message : String(e) };
   }
-  // Filled in when the size is reliable and there's a price to charge and a postcode to send from; K checks it.
+  // Filled in when the size is reliable and there's a price to charge and a postcode to send from; the seller checks it.
   const postcode = d.postage?.postcode || (await env.store.kv.get("seller_postcode")) || "";
   const cheapest = quotes.quotes[0];
   const postage: DraftRow["postage"] =
@@ -613,25 +614,23 @@ export async function planPostage(env: Env, id: string, api?: MessagesApi): Prom
   return (await env.store.drafts.patch(id, { parcel, parcelPlan, quotes, postage }, Date.now()))!;
 }
 
-/** The Inbox to-do for after the listing goes live: switch it to Simple Delivery at the chosen size, in Seller Hub. */
+/**
+ * The Inbox to-do for after the listing goes live: switch it to Simple Delivery at the chosen size, in Seller Hub.
+ * An ordinary to-do (Done or Dismiss): eBay's API can't set Simple Delivery, and can't see the switch either.
+ */
 export function simpleDeliveryTodo(d: DraftRow) {
   const size = sizeByCode(d.postage?.size);
   if (!size || d.postage?.mode !== "simple_delivery" || d.postage.collectionOnly) return null;
-  const p = d.parcel;
+  const name = sizeName(size);
   return {
     code: "simple_delivery",
-    title: `Switch postage to Simple Delivery: ${sizeName(size)}`,
+    title: `Switch postage to Simple Delivery: ${name}`,
     detail: [
-      `eBay's API can't set Simple Delivery, so this listing went live with \u00a3${d.postage.cost.toFixed(2)} postage. To use eBay's labels instead:`,
-      `1. In Seller Hub, open the listing and choose Edit (Revise).`,
-      `2. Under Postage, choose Buyer pays postage.`,
-      `3. Choose ${size.group} (${size.maxCm.join(" x ")} cm), then ${size.label}.`,
-      `4. If eBay recommends a different size, use eBay's: a recommended size is protected from extra charges.`,
-      `5. Save, then tap Done here.`,
-      p ? `The packed parcel: ${p.lengthCm} x ${p.widthCm} x ${p.heightCm} cm, ${p.weightKg} kg.` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
+      `${WARNING_MARK}Picking a smaller size than this means we pay the difference when it sells.`,
+      `1. Seller Hub \u2192 Listings \u2192 Active \u2192 Edit this listing.`,
+      `2. Delivery \u2192 Simple Delivery.`,
+      `3. Package size: ${name} (${size.maxCm.join(" x ")} cm). Save.`,
+    ].join("\n"),
   };
 }
 
@@ -648,6 +647,10 @@ export function missingSteps(d: DraftRow): string[] {
   for (const a of d.aspects ?? []) if (a.required && !d.listing?.specifics.some((s) => s.name === a.name)) m.push(`Add the required item specific "${a.name}".`);
   if (!d.price) m.push("Choose a price.");
   if (!d.postage) m.push("Set postage or collection.");
+  // The postage size is a required choice (a small parcel once went out as a letter): a posted item needs
+  // eBay's size for it, from the packed parcel or chosen from the list, unless it goes by courier.
+  else if (!d.postage.collectionOnly && d.postage.mode !== "courier" && !d.postage.size)
+    m.push("Choose the postage size (or give the packed parcel's measurements so the app can work it out).");
   return m;
 }
 
@@ -667,7 +670,7 @@ export function listingPayload(d: DraftRow) {
     pictureUrls: [] as string[],
     itemSpecifics: Object.fromEntries(d.listing!.specifics.map((s) => [s.name, s.values])),
     bestOffer: d.price!.bestOffer,
-    // What K does in Seller Hub once it's live (switch to Simple Delivery at this size), filed as an Inbox to-do.
+    // What the seller does in Seller Hub once it's live (switch to Simple Delivery at this size), filed as an Inbox to-do.
     afterPublish: simpleDeliveryTodo(d),
   };
 }
@@ -701,7 +704,14 @@ export async function submitDraft(env: Env, id: string): Promise<{ draft: DraftR
   ]
     .filter(Boolean)
     .join(" ");
-  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, reason);
+  const priced = d.price!.kind === "own" ? "Your own price: nothing comparable has sold" : d.price!.kind === "adjusted" ? `Set by hand; the engine suggested £${(d.pricing?.price ?? 0).toFixed(2)}` : "The pricing engine's price";
+  const brief: Brief = {
+    ...emptyBrief(),
+    change: changeFor("create_listing", payload),
+    why: [`Draft by ${d.created_by}: ${d.category!.name}, ${d.facts!.condition}, ${d.photos.length} photos`, priced],
+    details: [d.postage!.collectionOnly ? "Collection only." : `Postage £${payload.shippingCost.toFixed(2)}${d.postage!.collectionOffered ? ", collection offered" : ""}.`, fees != null ? `eBay's listing fees: £${fees.toFixed(2)}.` : ""].filter(Boolean).join(" "),
+  };
+  const out = await proposeAndNotify(env, { kind: "create_listing", payload: { ...payload, verifiedFees: fees, draftId: id, photoKeys }, reason, brief }, `New listing: ${payload.title} at £${payload.price.toFixed(2)}`, briefText(brief));
   const draft = (await env.store.drafts.setStatus(id, "submitted", Date.now(), { proposal_id: out.proposalId, submitted_at: Date.now() }))!;
   return { draft, note: `${note}Sent for approval: the label is in the Inbox.` };
 }

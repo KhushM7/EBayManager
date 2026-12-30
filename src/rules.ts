@@ -1,7 +1,7 @@
-// K's house rules (selling rules confirmed 2026-10-12, approval rules 2026-11-02). The prompt never enforces these; the code does.
+// The house rules. The prompt never enforces these; the code does.
 
 /**
- * Every eBay write needs K's approval: the write gate (src/ebay/write.ts) applies only proposals K approved.
+ * Every eBay write needs approval: the write gate (src/ebay/write.ts) applies only approved proposals.
  * These kinds can never be auto-applied, whatever a future auto-apply setting says.
  */
 export const LOCKED_KINDS = [
@@ -14,6 +14,8 @@ export const LOCKED_KINDS = [
   "end_listing",
   "policy",
   "promote",
+  // A person's own photo edit, filed and approved by the same tap in the app (src/listingphotos.ts).
+  "photos",
 ] as const;
 
 /** A pending proposal expires after this many days, and so do its signed approval links. */
@@ -27,18 +29,18 @@ export const MIN_DAYS_BETWEEN_PRICE_CHANGES = 7;
 export const RETURNS = { accepted: true, periodDays: 30, buyerPaysReturnPostage: true } as const;
 
 /**
- * Shipping (K, 2026-11-07): assume K has a box and ships, and collection in person is offered as well by
- * default (a second, free service on the listing). K can turn collection off per item, or make it collection only.
+ * Shipping: assume the seller has a box and ships, and collection in person is offered as well by
+ * default (a second, free service on the listing). The seller can turn collection off per item, or make it collection only.
  */
 export const DEFAULT_SHIPPING = "ship_and_collect" as const;
 export const COLLECTION_OFFERED_BY_DEFAULT = DEFAULT_SHIPPING === "ship_and_collect";
 
 /**
- * Offers to watchers (K, 2026-11-15): a reminder to people who liked the item, not a price cut, so the discount
- * is as small as possible. eBay's own rules leave one choice inside K's 5% limit: its Negotiation API takes 5% off
+ * Offers to watchers: a reminder to people who liked the item, not a price cut, so the discount
+ * is as small as possible. eBay's own rules leave one choice inside the owner's 5% limit: its Negotiation API takes 5% off
  * or more, and an offer runs 2 days (its specification, read 2026-11-24, before any offer was sent). The write gate
  * refuses any other percentage. Since 2026-11-30 an offer is proposed whenever eBay says a listing is eligible;
- * `cooldownDays` is now only how long K's rejection of one holds the next back.
+ * `cooldownDays` is now only how long a rejection of one holds the next back.
  */
 export const WATCHER_OFFER = { minPercent: 5, maxPercent: 5, cooldownDays: 14, durationDays: 2 } as const;
 
@@ -50,7 +52,7 @@ export const CLAUDE_DAILY_BUDGET_USD = 1;
 
 /**
  * Today's cap for this environment: CLAUDE_DAILY_BUDGET_USD, or lower when the app setting of the same name says
- * so (0 stops Claude altogether, K, 2026-11-24). The setting can only lower the cap, never raise it.
+ * so (0 stops Claude altogether). The setting can only lower the cap, never raise it.
  */
 export function claudeDailyBudgetUsd(env: { CLAUDE_DAILY_BUDGET_USD?: string }): number {
   const raw = env.CLAUDE_DAILY_BUDGET_USD?.trim();

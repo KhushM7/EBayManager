@@ -86,7 +86,7 @@ export function stripJpegMetadata(b: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Checks an upload and returns it ready to store, or throws with a reason K can act on. */
+/** Checks an upload and returns it ready to store, or throws with a reason the user can act on. */
 export function acceptPhoto(bytes: Uint8Array): { bytes: Uint8Array; width: number; height: number } {
   if (bytes.length > MAX_PHOTO_BYTES) throw new Error("That photo is too large (over 6 MB). The app normally shrinks photos first: try again.");
   if (!isJpeg(bytes)) throw new Error("Only JPEG photos can be uploaded.");

@@ -113,7 +113,7 @@ describe("sold history", () => {
 });
 
 describe("settings", () => {
-  it("reads business policies and checks K's return rule", () => {
+  it("reads business policies and checks the owner's return rule", () => {
     const p = toPolicies(
       {
         returnPolicies: [

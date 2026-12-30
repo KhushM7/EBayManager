@@ -227,7 +227,7 @@ describe("no buyer personal data leaves", () => {
     expect(items.find((p: any) => p.kind === "price").details).toEqual({ oldPrice: 36, newPrice: 34 });
   });
 
-  it("never sends the floor price, K's notes or the eBay token", async () => {
+  it("never sends the floor price, the owner's notes or the eBay token", async () => {
     await env.store.listings.setFloorAndNotes(ITEM, 28.17, "Bought from Dave for a tenner");
     await env.store.kv.saveEbayTokens({ access_token: "tok-access", access_expires_at: NOW + 1000, refresh_token: "tok-refresh", refresh_expires_at: NOW + 1000, scopes: "s" });
     for (const path of ALL_PATHS) {
@@ -289,7 +289,7 @@ describe("the read-only tools for an agent (MCP)", () => {
     for (const n of names) expect(/propos|approv|reject|decid|pause|set_|write|create|send|edit|delete/.test(n), n).toBe(false);
   });
 
-  it("explains a price, and refuses a tool from K's own set", async () => {
+  it("explains a price, and refuses a tool from the owner's own set", async () => {
     const ok = (await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "explain_price", arguments: { item_id: ITEM } } })).json()) as any;
     expect(ok.result.content[0].text).toContain("Just under the cheapest used one at £35.");
     for (const name of ["propose_price_change", "pause_writes", "set_item_settings"]) {

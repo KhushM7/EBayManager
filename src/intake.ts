@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { acceptPhoto } from "./photos";
 
-// Stock Room intake (docs/power-platform.md, Phase 3): the Power Apps "Stock Room" app logs things around the
+// Stock Room intake (docs/power-platform.md): the Power Apps "Stock Room" app logs things around the
 // house someone wants to sell, and a Power Automate flow sends the ones marked "sell" here.
 //
 // - It makes drafts only. A draft is not a proposal: it changes nothing on eBay, and reaches eBay only if a

@@ -4,7 +4,8 @@ import { runNightly } from "./nightly";
 import { claudeAvailable, claudeDailyBudgetUsd } from "./rules";
 import { pollInbox } from "./inbox";
 import { handleOffers } from "./offersapi";
-import { applyApproved, createProposal, decide, editProposal, retryFailed } from "./proposals";
+import { applyApproved, createProposal, decide, DIAGNOSTICS_MARK, editProposal, retryFailed } from "./proposals";
+import { handleListingPhotos } from "./listingphotos";
 import { keyLoginAllowed } from "./session";
 import { saveSubscription, vapidPublicKey } from "./push";
 import { clearCookie, endSession, isKnownDevice, knownDeviceCookie, recordFailure, signOutEverywhere, tooManyAttempts, type Session } from "./auth/users";
@@ -22,13 +23,15 @@ import { editStyle, getStyle, learnStyle, saveStyle } from "./style";
 import { addRule, draftRule, getRules, removeRule } from "./guidance";
 import { reviewPromotions } from "./promotion";
 import { handleDrafts } from "./drafts";
-import { BUNDLE_TODO, bundleTodoClosed, handleBundles } from "./bundles";
+import { BUNDLE_TODO_CODES, bundleTodoAction, handleBundles } from "./bundles";
 import { handleSuggestions } from "./history";
 import { fetchListingPicture } from "./ebay/pictures";
 import { allowances, checkAllowances, setClaudeCredit } from "./allowance";
 import { ebayNeedsReconnect, serviceStatuses } from "./services";
 import { lastRuns } from "./monitor";
 import { handlePhotoAi } from "./imageai";
+import { SUMMARY_PUSH_KEY, type DailySummary } from "./summary";
+import { briefFor, todoPoints } from "./brief";
 
 // JSON API for the dashboard. Everything except sign-in needs a signed-in person (docs/security.md); some
 // actions are owner-only. Sign-in failures are rate-limited per network.
@@ -57,6 +60,13 @@ export function clientIp(request: Request): string {
   else if (/^[0-9.]+:\d+$/.test(ip)) ip = ip.slice(0, ip.lastIndexOf(":")); // IPv4:port
   return /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : "unknown";
 }
+
+/** A short tag for a picture address, so the app's own copy of it is fetched again when the address changes. */
+const pictureVersion = (address: string) => {
+  let h = 0;
+  for (const c of address) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
+};
 
 const setting = async (env: Env, key: string) =>
   env.store.kv.get(key);
@@ -119,7 +129,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   const photoAi = path.match(/^\/photo-ai\/([a-z_]+)$/);
   if (photoAi) return handlePhotoAi(env, request, photoAi[1]);
 
-  // The people are set by K with scripts/people.mjs; here the owner can only see them and sign them out.
+  // The people are set with scripts/people.mjs; here the owner can only see them and sign them out.
   if (path === "/events" && method === "GET") return owner ? json(await lastRuns(env)) : ownerOnly();
   if (path === "/people" && method === "GET") return owner ? json({ people: await listPeople(env) }) : ownerOnly();
   const person = path.match(/^\/people\/([\w-]+)\/signout$/);
@@ -157,7 +167,9 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
       rows.map((p) => {
         const l = p.item_id ? latest.get(p.item_id) : undefined;
         const seen = l && l.taken_at ? l : undefined;
-        return { ...p, item_title: seen?.title ?? null, item_price: seen?.price ?? null, payload: JSON.parse(p.payload) };
+        const payload = JSON.parse(p.payload);
+        // The short points the Inbox shows (src/brief.ts): filed with the proposal, or read from an older one's reason.
+        return { ...p, item_title: seen?.title ?? null, item_price: seen?.price ?? null, payload, brief: briefFor({ kind: p.kind, payload, reason: p.reason }) };
       }),
     );
   }
@@ -199,7 +211,8 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
           quantity_available: s.quantity_available,
           start_time: s.start_time,
           // Served through the app (below), so the dashboard's CSP stays 'self' only.
-          image_url: s.image_url ? `/api/listings/${s.item_id}/image` : null,
+          // The version changes with the eBay address, so a new main photo isn't hidden by the browser's cache.
+          image_url: s.image_url ? `/api/listings/${s.item_id}/image?v=${pictureVersion(s.image_url)}` : null,
           taken_at: s.taken_at,
           floor_price: i?.floor_price ?? null,
           collection_only: i ? i.collection_only : null,
@@ -212,6 +225,11 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
 
   if (path === "/listings/refresh" && method === "POST") return json(await snapshotListings(env));
 
+  // "Edit photos" on a live listing (src/listingphotos.ts): anyone who can make a new listing; eBay changes only
+  // through a photos label and the write gate.
+  const listingPhotos = await handleListingPhotos(env, request, path, user);
+  if (listingPhotos) return listingPhotos;
+
   // A listing's main picture, fetched from eBay's picture host and cached by the browser for a day.
   const listingImage = path.match(/^\/listings\/(\d{6,20})\/image$/);
   if (listingImage && method === "GET") {
@@ -223,7 +241,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's floor and facts for one listing. Facts are used by listing edits and reply drafts, cited "from K".
+  // The floor and facts for one listing. Facts are used by listing edits and reply drafts, cited "from K".
   const itemSettings = path.match(/^\/items\/(\d{6,20})\/settings$/);
   if (itemSettings && method === "POST") {
     if (!owner) return ownerOnly();
@@ -232,7 +250,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     if (floor != null && !(floor > 0 && floor < 100_000)) return json({ error: "Floor must be a price in pounds" }, 400);
     const notes = typeof b.notes === "string" ? b.notes.trim().slice(0, 2000) || null : null;
     await env.store.listings.setFloorAndNotes(itemSettings[1], floor, notes);
-    // K's own price is only cleared here (it's set from the Inbox, when nothing comparable has sold).
+    // The own price is only cleared here (it's set from the Inbox, when nothing comparable has sold).
     if (b.clearOwnPrice === true) await env.store.listings.setOwnPrice(itemSettings[1], null);
     return json({ ok: true, floorPrice: floor, notes });
   }
@@ -265,7 +283,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     // Anyone can pause; only the owner can resume.
     if (!paused && !owner) return ownerOnly();
     await setWritesPaused(env, Boolean(paused));
-    // Resuming applies what K approved while paused.
+    // Resuming applies what was approved while paused.
     const applied = paused ? [] : await applyApproved(env);
     return json({ writesPaused: Boolean(paused), applied });
   }
@@ -280,6 +298,18 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   if (offers) return offers;
 
   if (path === "/inbox/poll" && method === "POST") return json(await pollInbox(env));
+
+  // The daily summary (src/summary.ts): the latest night's, for the Inbox's Today card, and its optional notification.
+  if (path === "/summary" && method === "GET") {
+    const [summary] = await env.store.summaries.recent<DailySummary>(1);
+    return json({ summary: summary ?? null, push: (await env.store.kv.get(SUMMARY_PUSH_KEY)) === "1" });
+  }
+  if (path === "/summary/push" && method === "POST") {
+    if (!owner) return ownerOnly();
+    const on = (await body(request)).on === true;
+    await env.store.kv.set(SUMMARY_PUSH_KEY, on ? "1" : "0");
+    return json({ push: on });
+  }
 
   if (path === "/push/subscribe" && method === "POST") {
     const { subscription } = await body(request);
@@ -332,7 +362,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // From a price check on Listings (owner): file the engine's price as a label, or set K's own price when
+  // From a price check on Listings (owner): file the engine's price as a label, or set an own price when
   // nothing comparable has sold. Both go through the usual price proposal; nothing here writes to eBay.
   if ((path === "/pricing/propose" || path === "/pricing/own") && method === "POST") {
     if (!owner) return ownerOnly();
@@ -365,20 +395,21 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
   if (bundles) return bundles;
 
   // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. None of these write to eBay:
-  // an answer is saved as K's facts, and a Claude draft files ordinary proposals for approval.
+  // an answer is saved as the owner's facts, and a Claude draft files ordinary proposals for approval.
   if (path === "/todos" && method === "GET") {
     const status = url.searchParams.get("status") ?? "open";
     if (!["open", "done", "dismissed", "resolved"].includes(status)) return json({ error: "Bad status" }, 400);
     const order = { answer: 0, claude: 1, you: 2 } as const;
     // Once, the first time: the to-dos from the audit report saved before to-dos existed (no eBay or Claude
-    // calls; K's choice on 2026-11-05 rather than running the audit again).
+    // calls; the owner's choice, rather than running the audit again).
     if (status === "open" && !(await env.store.todos.any())) {
       const report = await latestReport(env);
       if (report) await fileAuditTodos(env, report, Date.now());
     }
     const rows = await env.store.todos.list(status as "open");
     rows.sort((a, b) => (status === "open" ? order[a.kind] - order[b.kind] || a.created_at - b.created_at : (b.decided_at ?? 0) - (a.decided_at ?? 0)));
-    return json(rows);
+    // The detail as short points, the rest for "Details", and any raw diagnostics apart (src/brief.ts).
+    return json(rows.map((t) => ({ ...t, points: todoPoints(t.detail ?? "", DIAGNOSTICS_MARK) })));
   }
   const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|retry)$/);
   if (todoPath && method === "POST") {
@@ -389,7 +420,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     const now = Date.now();
     if (action === "done" || action === "dismiss") {
       await env.store.todos.close(id, action === "done" ? "done" : "dismissed", user.name, now);
-      if (todo.code === BUNDLE_TODO) await bundleTodoClosed(env, todo.fingerprint, action, user.name, now);
+      if (BUNDLE_TODO_CODES.includes(todo.code)) await bundleTodoAction(env, todo, action, user.name, now);
       return json({ ok: true });
     }
     if (action === "retry") {
@@ -401,15 +432,15 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
       return json({ ok: true, note, id: r.id });
     }
     if (action === "answer") {
-      // Facts are K's own words about K's items, so only K answers (as for the facts box).
+      // Facts are the owner's own words about their items, so only the owner answers (as for the facts box).
       if (!owner) return ownerOnly();
       if (todo.kind !== "answer" || !todo.item_id) return json({ error: "This to-do doesn't take an answer" }, 400);
       const { text } = await body(request);
       const answer = typeof text === "string" ? text.trim().slice(0, 1000) : "";
       if (!answer) return json({ error: "Write an answer" }, 400);
       if (todo.code === "own_price" || todo.code === "own_price_review" || todo.code === "price_gap") {
-        // Nothing comparable has sold: K's price becomes the listing's own price. If the listing isn't at it, the
-        // usual price proposal (floor, step and engine checks; K approves) puts it there.
+        // Nothing comparable has sold: the owner's price becomes the listing's own price. If the listing isn't at it, the
+        // usual price proposal (floor, step and engine checks; then approval) puts it there.
         const price = parsePrice(answer);
         if (price == null) return json({ error: "Give a price, for example 65" }, 400);
         const itemId = todo.item_id;
@@ -454,7 +485,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's reply style guide: everyone can read it; only K edits or relearns it (it's K's voice).
+  // The reply style guide: everyone can read it; only the owner edits or relearns it (it's the owner's voice).
   if (path === "/style" && method === "GET") return json({ style: await getStyle(env) });
   if (path === "/style" && method === "POST") {
     if (!owner) return ownerOnly();
@@ -462,7 +493,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     if (typeof b.style !== "object" || !b.style) return json({ error: "Send the guide" }, 400);
     return run(async () => json({ style: await editStyle(env, b.style, user.name) }));
   }
-  // K's standing rules for how listings are written (src/guidance.ts): the owner's alone, to read and to change.
+  // The standing rules for how listings are written (src/guidance.ts): the owner's alone, to read and to change.
   // They steer what Claude writes for everyone, so a manager can neither see the box nor reach these.
   if (path === "/listing-rules" || path.startsWith("/listing-rules/")) {
     if (!owner) return ownerOnly();
@@ -522,7 +553,7 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     });
   }
 
-  // K's Claude credit balance, from the Claude Console, so Settings can show what's left.
+  // The Claude credit balance, from the Claude Console, so Settings can show what's left.
   if (path === "/usage/credit" && method === "POST") {
     if (!owner) return ownerOnly();
     const b = await body(request);

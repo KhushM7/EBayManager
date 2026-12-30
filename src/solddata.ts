@@ -1,9 +1,10 @@
 import { log, swallow } from "./log";
 import type { Env } from "./env";
 import { watched } from "./services";
+import { sellerReceives } from "./buyerfee";
 
 // Third-party sold-price data (docs/sold-price-data.md): Trawl (trawl.dev) and CompsAPI (compsapi.com), for
-// ebay.co.uk. Neither is an official eBay API, so: only search words are sent (never K's item IDs or account),
+// ebay.co.uk. Neither is an official eBay API, so: only search words are sent (never the seller's item IDs or account),
 // each provider has a hard monthly cap enforced here before any call, results are cached for 30 days, and the
 // hosts below are the only ones this module may call.
 
@@ -41,7 +42,7 @@ export interface SoldQuery {
 /** Which of a provider's keys: the first, or the second that takes over once the first runs out. */
 export type Slot = 1 | 2;
 
-/** A provider's keys in the order they're used (K's second free-plan key takes over when the first runs out). */
+/** A provider's keys in the order they're used (the second free-plan key takes over when the first runs out). */
 export function providerKeys(env: Env, p: Provider): { slot: Slot; key: string }[] {
   const keys = p === "trawl" ? [env.TRAWL_API_KEY, env.TRAWL_API_KEY_2] : [env.COMPSAPI_KEY, env.COMPSAPI_KEY_2];
   return keys.map((key, i) => ({ slot: (i + 1) as Slot, key: String(key ?? "").trim() })).filter((k) => k.key);
@@ -155,7 +156,8 @@ export async function keyHasSearches(env: Env, p: Provider, slot: Slot): Promise
 
 // Bump the version when parsing changes, so cached results are re-fetched in the new form.
 const CACHE_VERSION = 2;
-const cacheKey = (p: Provider, q: SoldQuery) =>
+/** The cache key for a provider's search (exported for tests that seed the cache). */
+export const cacheKey = (p: Provider, q: SoldQuery) =>
   JSON.stringify([CACHE_VERSION, p, q.words.toLowerCase().trim(), q.condition ?? "", q.categoryId ?? "", q.days ?? 365]);
 
 // --- Provider calls ---
@@ -177,14 +179,12 @@ async function callTrawl(env: Env, q: SoldQuery, k: { slot: Slot; key: string })
 }
 
 /**
- * Trawl's EBAY_GB sale_price includes eBay's Buyer Protection fee for private sellers (75p + 4% of the first
- * £300 + 2% from £300 to £4,000), which K's own sale prices don't. This takes it back out, so both are
- * measured the same way. (Business sellers' prices have no fee; their few sales come out slightly low.)
+ * Trawl's EBAY_GB sale_price includes eBay's Buyer Protection fee for private sellers (src/buyerfee.ts: 10p + 7%
+ * of the first £20 + 4% to £300 + 2% to £4,000), which the seller's own sale prices don't. This takes it back out,
+ * so both are measured the same way: the exact inverse of buyerPays, to the penny, never negative. (Business
+ * sellers' prices have no fee; their few sales come out slightly low.)
  */
-export function withoutBuyerFee(paid: number): number {
-  const x = paid <= 300 * 1.04 + 0.75 ? (paid - 0.75) / 1.04 : (paid - 6.75) / 1.02;
-  return Math.round(Math.max(0, x) * 100) / 100;
-}
+export const withoutBuyerFee = (paid: number): number => sellerReceives(paid);
 
 export function parseTrawl(data: any): SoldSale[] {
   if (data?.currency && data.currency !== "GBP") return [];
@@ -273,57 +273,28 @@ export async function searchSold(env: Env, p: Provider, q: SoldQuery): Promise<{
   throw new QuotaReached(`${p} has no searches left this month on ${providerKeys(env, p).length > 1 ? "either key" : "its key"}`);
 }
 
-// --- From sales to an estimate ---
+/**
+ * A search's cached sales and when they were fetched, without calling the provider (null: not cached, or older
+ * than the cache keeps). The nightly uses it to see whether a search was refreshed with new sales since a
+ * listing's last price check (src/triggers.ts).
+ */
+export async function cachedSold(env: Env, p: Provider, q: SoldQuery): Promise<{ sales: SoldSale[]; fetchedAt: number } | null> {
+  const hit = await env.store.solddata.cacheEntry(cacheKey(p, q));
+  if (!hit || hit.fetched_at <= Date.now() - CACHE_DAYS * DAY) return null;
+  return { sales: JSON.parse(hit.sales), fetchedAt: hit.fetched_at };
+}
+
+// --- Titles, search words and pooling ---
 
 const JUNK = /\b(lot|job ?lot|bundle|joblot|spares|for parts|faulty|broken|box only|empty box|manual only|case only|read description)\b/gi;
 
 /**
- * A junk title, unless the junk words are part of what K is selling: "Lot of 2 Pairs" is junk for a single
- * pair, but the right comparison for K's own "3D Glasses Lot of 2".
+ * A junk title, unless the junk words are part of what the seller is selling: "Lot of 2 Pairs" is junk for a single
+ * pair, but the right comparison for the seller's own "3D Glasses Lot of 2".
  */
 export function isJunk(title: string, ownTitle?: string): boolean {
   const own = (ownTitle ?? "").toLowerCase();
   return [...title.matchAll(JUNK)].some((m) => !own.includes(m[0].toLowerCase()));
-}
-
-export interface SoldEstimate {
-  count: number;
-  median: number | null;
-  p25: number | null;
-  p75: number | null;
-  /** Share of sales that were Best Offers (accepted, or listed price only). */
-  bestOfferShare: number;
-  /** Sales left out: junk titles, outliers, or Best Offers known only at the listed price. */
-  excluded: number;
-}
-
-const quantile = (s: number[], q: number) => {
-  if (!s.length) return null;
-  const i = (s.length - 1) * q;
-  const lo = Math.floor(i);
-  return Math.round((s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo)) * 100) / 100;
-};
-
-/**
- * Item price excluding postage, which is how K's own sales are recorded. Junk titles and outliers (outside
- * 1.5 IQR) are dropped, and so are Best Offer sales whose accepted price isn't known, since the listed price
- * overstates what the buyer paid.
- */
-export function estimate(sales: SoldSale[], opts: { excludeTitle?: (t: string) => boolean; ownTitle?: string } = {}): SoldEstimate {
-  const usable = sales.filter((s) => s.price > 0 && !isJunk(s.title, opts.ownTitle) && !opts.excludeTitle?.(s.title) && s.bestOffer !== "listed");
-  const prices = usable.map((s) => s.price).sort((a, b) => a - b);
-  const q1 = quantile(prices, 0.25);
-  const q3 = quantile(prices, 0.75);
-  const kept = q1 == null || q3 == null ? prices : prices.filter((p) => p >= q1 - 1.5 * (q3 - q1) && p <= q3 + 1.5 * (q3 - q1));
-  const bo = sales.filter((s) => s.bestOffer === true || s.bestOffer === "listed").length;
-  return {
-    count: kept.length,
-    median: quantile(kept, 0.5),
-    p25: quantile(kept, 0.25),
-    p75: quantile(kept, 0.75),
-    bestOfferShare: sales.length ? Math.round((bo / sales.length) * 100) / 100 : 0,
-    excluded: sales.length - kept.length,
-  };
 }
 
 /** Search words from a title: brand, model and key attributes, without filler and condition words. */

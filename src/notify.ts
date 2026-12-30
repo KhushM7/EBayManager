@@ -9,7 +9,7 @@ export function envPrefix(env: Pick<Env, "EBAY_ENV" | "WRITE_MODE">): string {
 }
 
 /**
- * Push to K's phone: Web Push to the installed app (Approve / Reject act straight from the notification),
+ * Push to the owner's phone: Web Push to the installed app (Approve / Reject act straight from the notification),
  * and ntfy as a fallback when configured.
  */
 export async function push(

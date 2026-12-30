@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 
 // A minimal stateless MCP server over Streamable HTTP (JSON responses only), for whichever set of tools the
-// caller gives it. It imports no tools itself: /mcp passes K's full set (src/mcp.ts) and the read-only API
+// caller gives it. It imports no tools itself: /mcp passes the owner's full set (src/mcp.ts) and the read-only API
 // passes read-only ones (src/ro/handler.ts).
 const PROTOCOL_VERSION = "2025-06-18";
 

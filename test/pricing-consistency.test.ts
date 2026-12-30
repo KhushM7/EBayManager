@@ -47,7 +47,7 @@ describe("the price, its options and its reason agree", () => {
     ordered(d);
   });
 
-  it("says when K's floor lifted the price", () => {
+  it("says when the floor lifted the price", () => {
     const sales = [sale(28.12, 171), sale(37.73, 48)];
     const d = decide({ market: marketState(sales, [{ total: 31.5 }], { now }), costs: { postage: 0 }, floor: 33, evidence: { sold: sales, active: [31.5] } });
     expect(d.price).toBe(33);

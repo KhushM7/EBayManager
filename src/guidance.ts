@@ -2,12 +2,12 @@ import { swallow } from "./log";
 import type { Env } from "./env";
 import { completeOnce, MODELS, type MessagesApi } from "./claude";
 
-// K's standing rules for how listings are written (K, 2026-11-15): a suggestion box. K tells Claude, in the app,
+// The owner's standing rules for how listings are written: a suggestion box. The owner tells Claude, in the app,
 // how a description should be better next time ("label the flaws section Problems"; "always say it's from a
 // pet-free, smoke-free home"), and that becomes a rule every later listing follows, without a code change.
 // Owner only (enforced in src/api.ts). Two kinds:
 // - wording: how the text is written and laid out;
-// - fact: something K states is true of every item K sells. It's K's fact (source "you"), so the rule that a
+// - fact: something the owner states is true of every item they sell. It's the owner's fact (source "you"), so the rule that a
 //   listing never states a fact that isn't in its inputs still holds.
 // The rules shape wording only and sit below the fixed rules: sourced facts, the 80-character title, eBay's own
 // rules. Contact details and links are refused in code, since eBay bans them in listings.
@@ -72,7 +72,7 @@ const RULE_SCHEMA = {
   },
 } as const;
 
-/** K's feedback turned into a rule for K to confirm. Nothing is saved here. */
+/** The owner's feedback turned into a rule for them to confirm. Nothing is saved here. */
 export async function draftRule(env: Env, feedback: string, api?: MessagesApi): Promise<RuleDraft> {
   const said = clean(feedback).slice(0, 600);
   const problem = ruleProblem(said.slice(0, MAX_RULE_TEXT));
@@ -92,7 +92,7 @@ export async function draftRule(env: Env, feedback: string, api?: MessagesApi): 
     },
     api,
   ).catch(swallow(env, "guidance.draft"));
-  // Claude unavailable: K's own words stand as the rule, for K to confirm.
+  // Claude unavailable: the owner's own words stand as the rule, for them to confirm.
   if (!out) return asIs;
   if (!out.ok) return { ok: false, kind: "wording", text: "", replaces: null, note: clean(out.note) || "That isn't something every listing can follow." };
   const text = clean(out.text).slice(0, MAX_RULE_TEXT);
@@ -101,7 +101,7 @@ export async function draftRule(env: Env, feedback: string, api?: MessagesApi): 
   return { ok: true, kind: out.kind === "fact" ? "fact" : "wording", text, replaces: rules.some((r) => r.id === out.replaces) ? out.replaces : null, note: clean(out.note).slice(0, 200) };
 }
 
-/** Saves a rule K confirmed (replacing one, if it says so). Throws with a plain reason when it can't be kept. */
+/** Saves a rule the owner confirmed (replacing one, if it says so). Throws with a plain reason when it can't be kept. */
 export async function addRule(env: Env, b: { kind?: unknown; text?: unknown; replaces?: unknown }, by: string | null, now = Date.now()): Promise<ListingRule[]> {
   const text = clean(b.text);
   const problem = ruleProblem(text);
@@ -120,11 +120,11 @@ export async function removeRule(env: Env, id: string): Promise<ListingRule[]> {
   return next;
 }
 
-/** K's standing facts, as lines for a prompt's "K's facts" (source "you"). */
+/** The owner's standing facts, as lines for a prompt's "K's facts" (source "you"). */
 export const standingFacts = (rules: ListingRule[]) => rules.filter((r) => r.kind === "fact").map((r) => r.text);
 
 /**
- * A listing-writing system prompt with K's rules added after the fixed ones. They change wording and layout
+ * A listing-writing system prompt with the owner's rules added after the fixed ones. They change wording and layout
  * only; where one conflicts with a rule above it, the rule above wins.
  */
 export function withListingRules(system: string, rules: ListingRule[]): string {

@@ -249,10 +249,10 @@ export async function getActiveListings(env: Env): Promise<ActiveListing[]> {
 
 /**
  * Why eBay would refuse a title or description change right now, or null. eBay blocks both on a fixed-price
- * listing with an open Best Offer (including K's own counter awaiting the buyer) or any quantity sold.
+ * listing with an open Best Offer (including the seller's own counter awaiting the buyer) or any quantity sold.
  * `openOffers` is the count of offers still open (openOfferCount). GetItem's BestOfferCount is NOT used: it
  * counts every offer the listing ever had, declined and expired ones too, so it locked listings with only old
- * offers (K's Maono listing, 2026-11-07).
+ * offers (as happened to the Maono listing).
  */
 export function titleLockReason(item: any, openOffers = 0): string | null {
   if (openOffers > 0)
@@ -261,7 +261,7 @@ export function titleLockReason(item: any, openOffers = 0): string | null {
   return null;
 }
 
-/** Offers on a listing that are still open: the buyer's waiting for K, or K's counter waiting for the buyer. */
+/** Offers on a listing that are still open: the buyer's waiting for the seller, or the seller's counter waiting for the buyer. */
 export function openOfferCount(doc: any, now = Date.now()): number {
   // One listing's offers come back as BestOfferArray, the whole account's as ItemBestOffersArray.
   const items = [doc?.ItemBestOffersArray?.ItemBestOffers ?? [], doc?.BestOfferArray ? { BestOfferArray: doc.BestOfferArray } : []].flat();

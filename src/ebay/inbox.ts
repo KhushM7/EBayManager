@@ -32,7 +32,7 @@ export interface Offer {
   status?: string;
   /** BuyerBestOffer, BuyerCounterOffer or SellerCounterOffer. */
   codeType?: string;
-  /** Seller, or Buyer for an offer K made on someone else's listing. */
+  /** Seller, or Buyer for an offer the seller made on someone else's listing. */
   role?: string;
   quantity?: number;
 }
@@ -173,7 +173,7 @@ const OVER: Record<string, string> = {
 /** What became of an offer, or null while it's open. */
 export const outcomeOf = (o: Offer, now = Date.now()): string | null => OVER[o.status ?? ""] ?? (o.expiresAt != null && o.expiresAt < now ? "expired" : null);
 
-/** Open, and the next move is K's (K's own counter waits on the buyer). */
+/** Open, and the next move is the seller's (the seller's own counter waits on the buyer). */
 export const needsAnswer = (o: Offer, now = Date.now()) => o.codeType !== "SellerCounterOffer" && outcomeOf(o, now) === null;
 
 const MAX_PAGES = 5;

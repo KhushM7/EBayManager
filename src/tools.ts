@@ -7,7 +7,9 @@ import { gateClosedReason, priceThresholdPlan, setWritesPaused, verifyNewListing
 import { floorMayBlock, OFFER_THRESHOLDS_NOTE } from "./pricing/thresholds";
 import { MAX_PRICE_STEP, MIN_DAYS_BETWEEN_PRICE_CHANGES } from "./rules";
 import { currentPricing, priceListing } from "./pricing/engine";
+import type { Decision } from "./pricing/model";
 import { specsFor } from "./specs";
+import { briefFor, briefText, priceBrief } from "./brief";
 
 export interface Tool {
   name: string;
@@ -15,6 +17,10 @@ export interface Tool {
   inputSchema: Record<string, unknown>;
   run: (env: Env, args: any) => Promise<unknown>;
 }
+
+/** What Claude writes as a proposal's reason: the Inbox shows it as one short "Why" point. */
+const REASON_HINT =
+  "Why, in one plain sentence of 15 words or fewer, with the one number that matters (e.g. '27 views this week but no watchers after 155 days'). Don't repeat the engine's figures, options or confidence: the app adds them.";
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 
@@ -89,9 +95,13 @@ export const tools: Tool[] = [
   {
     name: "propose_price_change",
     description:
-      "Propose a new price for a listing. Nothing changes on eBay: K gets a push with Approve/Reject and the price is applied only on K's tap. Give a one-line reason citing comps.",
+      "Propose a new price for a listing. Nothing changes on eBay: K gets a push with Approve/Reject and the price is applied only on K's tap. The app adds the engine's market figures, options and confidence itself, so the reason is only why this listing needs a new price now.",
     inputSchema: obj(
-      { item_id: { type: "string" }, new_price: { type: "number" }, reason: { type: "string" } },
+      {
+        item_id: { type: "string" },
+        new_price: { type: "number" },
+        reason: { type: "string", description: REASON_HINT },
+      },
       ["item_id", "new_price", "reason"],
     ),
     run: async (env, a) => {
@@ -105,8 +115,11 @@ export const tools: Tool[] = [
         if ("blocked" in plan) throw new Error(`Not proposed: ${plan.blocked}.`);
       }
       // Every price comes from the pricing engine: one of its three options from a check in the last 3 days.
-      const engine = await enginePriceCheck(env, a.item_id, a.new_price);
-      a.reason = `${a.reason}\nEngine: ${engine}`;
+      const engine = await engineCheck(env, a.item_id, a.new_price);
+      const why = String(a.reason ?? "").trim();
+      const d = engine.decision;
+      // The full record (History, the audit): the reason given, then the engine's, once even if the reason repeated it.
+      a.reason = `${why}\nEngine: ${d.strategy}, recommended £${d.price!.toFixed(2)}.${why.includes(d.why) ? "" : ` ${d.why}`}`;
 
       const latest = await env.store.listings.latest(a.item_id);
       const last = latest && latest.taken_at ? { price: latest.price } : null;
@@ -126,11 +139,12 @@ export const tools: Tool[] = [
       if (recent?.n) flags.push(`price already changed in the last ${MIN_DAYS_BETWEEN_PRICE_CHANGES} days`);
 
       const from = last ? `${last.price} → ` : "";
+      const brief = priceBrief({ oldPrice: last?.price ?? null, newPrice: a.new_price, why, decision: d });
       const out = await proposeAndNotify(
         env,
-        { kind: "price", itemId: a.item_id, payload: { oldPrice: last?.price ?? null, newPrice: a.new_price, flags }, reason: a.reason },
+        { kind: "price", itemId: a.item_id, payload: { oldPrice: last?.price ?? null, newPrice: a.new_price, flags }, reason: a.reason, brief },
         `Price: ${from}${a.new_price}`,
-        [a.reason, ...flags.map((f) => `Note: ${f}`), OFFER_THRESHOLDS_NOTE].join("\n"),
+        briefText(brief, [...flags.map((f) => `Note: ${f}`), OFFER_THRESHOLDS_NOTE]),
       );
       return { ...out, flags };
     },
@@ -146,7 +160,7 @@ export const tools: Tool[] = [
         description: { type: "string", description: "HTML or plain text" },
         item_specifics: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
         best_offer_enabled: { type: "boolean", description: "Let buyers make offers (K answers every offer)" },
-        reason: { type: "string" },
+        reason: { type: "string", description: REASON_HINT },
       },
       ["item_id", "reason"],
     ),
@@ -164,16 +178,13 @@ export const tools: Tool[] = [
         a.item_specifics && "item specifics",
         bestOffer !== undefined && `Best Offer ${bestOffer ? "on" : "off"}`,
       ].filter(Boolean);
+      const payload = { title: a.title, description: a.description, itemSpecifics: a.item_specifics, bestOfferEnabled: bestOffer };
+      const brief = briefFor({ kind: "revise", payload, reason: a.reason });
       return proposeAndNotify(
         env,
-        {
-          kind: "revise",
-          itemId: a.item_id,
-          payload: { title: a.title, description: a.description, itemSpecifics: a.item_specifics, bestOfferEnabled: bestOffer },
-          reason: a.reason,
-        },
+        { kind: "revise", itemId: a.item_id, payload, reason: a.reason, brief },
         `Revise ${changed.join(", ")}`,
-        [a.title ? `Title: ${a.title}` : "", a.reason].filter(Boolean).join("\n"),
+        [a.title ? `Title: ${a.title}` : "", briefText({ ...brief, change: null })].filter(Boolean).join("\n"),
       );
     },
   },
@@ -195,7 +206,7 @@ export const tools: Tool[] = [
         picture_urls: { type: "array", items: { type: "string" } },
         item_specifics: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
         best_offer: { type: "boolean", description: "Let buyers make offers (K answers every offer)" },
-        reason: { type: "string" },
+        reason: { type: "string", description: "Why this price: one or two short sentences citing the comps (what sold, for how much). No more." },
       },
       ["title", "description", "category_id", "price", "condition_id", "postcode", "reason"],
     ),
@@ -214,13 +225,14 @@ export const tools: Tool[] = [
         itemSpecifics: a.item_specifics,
         bestOffer: Boolean(a.best_offer),
       };
-      // eBay checks the listing first; a rejected listing never reaches K. Throws with eBay's reason.
+      // eBay checks the listing first; a rejected listing never reaches the owner. Throws with eBay's reason.
       const { fees } = await verifyNewListing(env, payload);
+      const brief = briefFor({ kind: "create_listing", payload, reason: a.reason });
       const out = await proposeAndNotify(
         env,
-        { kind: "create_listing", payload: { ...payload, verifiedFees: fees }, reason: a.reason },
+        { kind: "create_listing", payload: { ...payload, verifiedFees: fees }, reason: a.reason, brief },
         `New listing: ${a.title} at ${a.price}`,
-        a.reason,
+        briefText(brief),
       );
       return { ...out, ebayCheck: "passed", listingFees: fees };
     },
@@ -262,16 +274,21 @@ export const tools: Tool[] = [
 
 /**
  * A price proposal must be one of the pricing engine's options (within 1%) from a check in the last 3 days,
- * and the engine must not be asking K a question instead. Returns the engine's summary for the reason.
+ * and the engine must not be asking the owner a question instead. Returns the engine's summary for the reason.
  */
 export async function enginePriceCheck(env: Env, itemId: string, price: number): Promise<string> {
+  return (await engineCheck(env, itemId, price)).summary;
+}
+
+/** The check behind enginePriceCheck, with the engine's decision for the proposal's brief (src/brief.ts). */
+async function engineCheck(env: Env, itemId: string, price: number): Promise<{ summary: string; decision: Decision & { price: number } }> {
   const row = await env.store.pricing.latestDecision(itemId, Date.now() - 3 * 86_400_000);
   if (!row) throw new Error("Run price_check for this item first: prices come from the pricing engine. Not proposed.");
-  const d = JSON.parse(row.result).decision as { strategy: string; price: number | null; options: { price: number }[]; why: string; question?: string };
+  const d = JSON.parse(row.result).decision as Decision;
   if (d.strategy === "ask" || d.price == null)
     throw new Error(`The pricing engine can't price this yet: ${d.question ?? d.why} Put that question in your note for K. Not proposed.`);
   const allowed = [d.price, ...d.options.map((o) => o.price)];
   if (!allowed.some((p) => Math.abs(price - p) <= p * 0.01))
     throw new Error(`£${price} isn't one of the engine's prices (${allowed.map((p) => `£${p.toFixed(2)}`).join(", ")}). Use its recommended price. Not proposed.`);
-  return `${d.strategy}, recommended £${d.price.toFixed(2)}. ${d.why}`;
+  return { summary: `${d.strategy}, recommended £${d.price.toFixed(2)}. ${d.why}`, decision: d as Decision & { price: number } };
 }

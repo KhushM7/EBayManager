@@ -29,7 +29,7 @@ if (powerPlatform) {
   add("INTAKE_API_KEY", randomBytes(32).toString("base64url"));
 } else {
   add("SIGNING_KEY", randomBytes(48).toString("base64url"));
-  // K's operations key: reads /health (and, on Sandbox only, a test sign-in).
+  // The owner's operations key: reads /health (and, on Sandbox only, a test sign-in).
   add("DASHBOARD_KEY", randomBytes(24).toString("base64url"));
   // eBay accepts 32 to 80 characters: letters, digits, underscore and hyphen.
   add("EBAY_DELETION_TOKEN", randomBytes(36).toString("base64url"));

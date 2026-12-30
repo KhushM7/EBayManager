@@ -4,12 +4,12 @@ import { findByEmail, findUser, type Role, type User } from "./people";
 import { matchStep } from "./totp";
 
 // Signing in and sessions (docs/security.md). A person signs in with their email and the 6-digit code from
-// their authenticator app; the people and their authenticator secrets come only from K's PEOPLE list
+// their authenticator app; the people and their authenticator secrets come only from the owner's PEOPLE list
 // (src/auth/people.ts). Sessions are random tokens stored hashed. A normal sign-in lasts 12 hours idle and
 // 7 days at most; "stay signed in" (the installed phone app, so notification approvals keep working) lasts
 // 30 days.
 //
-// The session cookie is SameSite=Lax, not Strict (K, 2026-11-07): an installed phone app opened from the home
+// The session cookie is SameSite=Lax, not Strict: an installed phone app opened from the home
 // screen counts as arriving from outside, and a Strict cookie isn't sent then, so every launch asked for a new
 // sign-in. Lax is sent only on top-level GET navigations from elsewhere, which change nothing. Every change
 // still needs the X-EbayManager header and a same-origin request (src/api.ts), the sign-in form checks its

@@ -73,4 +73,22 @@ describe("nightly triage", () => {
     expect(r.steps.triage).toBe("skipped: Claude is off");
     expect(asked).toEqual([]);
   });
+
+  it("keeps last night's answer when nothing changed, so Claude isn't asked the same again", async () => {
+    const env = await setup();
+    await runNightly(env);
+    asked.length = 0;
+    const r = await runNightly(env);
+    expect(asked.filter((j) => j.startsWith("triage:"))).toEqual([]);
+    expect(r.steps.triage).toMatch(/3 unchanged since last week's check/);
+  });
+
+  it("a week-on-week drop in search impressions sends a waiting listing to Claude tonight", async () => {
+    const env = await setup();
+    // Item 1 waits on the ladder (edited an hour ago); a week ago it was shown 900 times, tonight 300.
+    await env.store.listings.writeTraffic(Date.now() - 7 * DAY, [{ itemId: "1", views: 1, impressions: 900 }]);
+    const r = await runNightly(env);
+    expect(r.steps.triggers).toBe("1: traffic");
+    expect(asked.filter((j) => j.startsWith("triage:")).sort()).toEqual(["triage:1", "triage:5", "triage:6", "triage:7"]);
+  });
 });

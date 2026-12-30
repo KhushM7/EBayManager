@@ -1,10 +1,12 @@
-# Parcel2Go API – Getting Parcel Quotes (End to End)
+# Parcel2Go API reference: parcel quotes
 
-> **In this app** (added 2026-11-06): the quote client is `src/postage.ts`, and `scripts/parcel2go-quote.mjs` checks real replies. The variables are named `PARCEL2GO_CLIENT_ID`, `PARCEL2GO_CLIENT_SECRET` and `PARCEL2GO_SANDBOX=true` (not the `P2G_*` names in the examples below), kept in `.dev.vars` for Sandbox and `.prod.vars` for production, both gitignored, and uploaded to Key Vault with `scripts/azure-secrets.mjs`. The examples in other languages below are kept as reference only.
+A reference for the Parcel2Go Quoting API, which the New listing wizard uses for postage quotes. **In this app** the
+quote client is `src/postage.ts`, and `scripts/parcel2go-quote.mjs` checks real replies. The credentials are
+`PARCEL2GO_CLIENT_ID` and `PARCEL2GO_CLIENT_SECRET` (plus `PARCEL2GO_SANDBOX=true` for Parcel2Go's sandbox), kept in
+the gitignored vars files and uploaded to Key Vault with `scripts/azure-secrets.mjs`. Generic names such as `P2G_*`
+below are placeholders. The app only quotes: it never books, pays or prints labels.
 
-This guide covers everything needed to go from a Parcel2Go **client ID + secret** to a list of priced courier quotes in your application.
-
-> **Sources.** Request/response shapes come from the Parcel2Go Swagger docs (`/api/swagger/ui/index`, *Quotes → POST /quotes*). Where a field's meaning isn't stated in the docs, this guide says so and marks it **(inferred)** – check those against a real sandbox response.
+> **Sources.** Request/response shapes come from the Parcel2Go Swagger docs (`/api/swagger/ui/index`, *Quotes → POST /quotes*). Where a field's meaning isn't stated in the docs, this guide says so and marks it **(inferred)**. The fields `src/postage.ts` reads were checked against real live replies.
 
 ---
 
@@ -16,9 +18,7 @@ This guide covers everything needed to go from a Parcel2Go **client ID + secret*
 4. [Step 2 – Request quotes](#4-step-2--request-quotes)
 5. [Step 3 – Read the response](#5-step-3--read-the-response)
 6. [Errors](#6-errors)
-7. [Full example code](#7-full-example-code)
-8. [Testing checklist](#8-testing-checklist)
-9. [After quoting – what comes next](#9-after-quoting--what-comes-next)
+7. [Testing checklist](#7-testing-checklist)
 
 ---
 
@@ -406,155 +406,7 @@ An **empty `Quotes` array** isn't an error – it means no service will take tha
 
 ---
 
-## 7. Full example code
-
-### Python
-
-`pip install requests`
-
-```python
-import os, time, requests
-
-BASE_URL = os.environ.get("P2G_BASE_URL", "https://sandbox.parcel2go.com")
-CLIENT_ID = os.environ["P2G_CLIENT_ID"]
-CLIENT_SECRET = os.environ["P2G_CLIENT_SECRET"]
-
-_token, _expiry = None, 0.0
-
-def get_token(force=False):
-    global _token, _expiry
-    if not force and _token and time.time() < _expiry - 60:
-        return _token
-    r = requests.post(
-        f"{BASE_URL}/auth/connect/token",
-        data={  # form-encoded
-            "grant_type": "client_credentials",
-            "scope": "public-api",
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-        },
-        headers={"Accept": "application/json"},
-        timeout=15,
-    )
-    r.raise_for_status()
-    body = r.json()
-    _token, _expiry = body["access_token"], time.time() + body["expires_in"]
-    return _token
-
-def get_quotes(parcels, from_country="GBR", to_country="GBR",
-               from_postcode=None, to_postcode=None):
-    def address(country, postcode):
-        return {"Country": country, **({"Postcode": postcode} if postcode else {})}
-
-    payload = {
-        "CollectionAddress": address(from_country, from_postcode),
-        "DeliveryAddress": address(to_country, to_postcode),
-        "Parcels": parcels,
-    }
-    for attempt in range(2):
-        r = requests.post(
-            f"{BASE_URL}/api/quotes",
-            json=payload,
-            headers={"Authorization": f"Bearer {get_token(force=attempt > 0)}",
-                     "Accept": "application/json"},
-            timeout=30,
-        )
-        if r.status_code != 401:
-            break
-    if r.status_code == 400:
-        raise ValueError(r.json().get("Message", r.text))
-    r.raise_for_status()
-    return r.json()["Quotes"]
-
-if __name__ == "__main__":
-    quotes = get_quotes(
-        parcels=[{"Value": 150, "Weight": 2, "Length": 9, "Width": 8, "Height": 10}],
-    )
-    quotes.sort(key=lambda q: q["TotalPrice"])
-    for q in quotes[:10]:
-        s = q["Service"]
-        print(f'{s["CourierName"]:<15} {s["Name"]:<35} '
-              f'£{q["TotalPrice"]:>6.2f}  est. {q["EstimatedDeliveryDate"][:10]}  '
-              f'[{s["Slug"]}]')
-```
-
-### C# (.NET 8)
-
-```csharp
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-
-public record TokenResponse(string access_token, int expires_in, string token_type);
-
-public record Address(string Country, string? Postcode = null, string? Town = null,
-                      string? Property = null, string? VatStatus = null);
-public record Parcel(decimal Value, decimal Weight, decimal Length, decimal Width, decimal Height);
-public record QuoteRequest(Address CollectionAddress, Address DeliveryAddress, List<Parcel> Parcels);
-
-public record ServiceInfo(string Name, string CourierName, string Slug,
-                          string CollectionType, string DeliveryType, bool IsPrinterRequired);
-public record Quote(ServiceInfo Service, decimal TotalPrice, decimal TotalPriceExVat,
-                    decimal TotalVat, DateTime EstimatedDeliveryDate, string CurrencyCode);
-public record QuoteResponse(List<Quote> Quotes);
-
-public class Parcel2GoClient(HttpClient http, string clientId, string clientSecret)
-{
-    private string? _token;
-    private DateTime _expiry;
-
-    private async Task<string> GetTokenAsync(bool force = false)
-    {
-        if (!force && _token != null && DateTime.UtcNow < _expiry.AddMinutes(-1)) return _token;
-
-        var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["grant_type"] = "client_credentials",
-            ["scope"] = "public-api",
-            ["client_id"] = clientId,
-            ["client_secret"] = clientSecret,
-        });
-        var res = await http.PostAsync("/auth/connect/token", form);
-        res.EnsureSuccessStatusCode();
-        var t = (await res.Content.ReadFromJsonAsync<TokenResponse>())!;
-        _token = t.access_token;
-        _expiry = DateTime.UtcNow.AddSeconds(t.expires_in);
-        return _token;
-    }
-
-    public async Task<List<Quote>> GetQuotesAsync(QuoteRequest request)
-    {
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var msg = new HttpRequestMessage(HttpMethod.Post, "/api/quotes")
-            {
-                Content = JsonContent.Create(request)
-            };
-            msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetTokenAsync(attempt > 0));
-            var res = await http.SendAsync(msg);
-            if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized) continue;
-            res.EnsureSuccessStatusCode();
-            return (await res.Content.ReadFromJsonAsync<QuoteResponse>())!.Quotes;
-        }
-        throw new UnauthorizedAccessException("Parcel2Go rejected the token twice.");
-    }
-}
-
-// Usage
-// var http = new HttpClient { BaseAddress = new Uri("https://sandbox.parcel2go.com") };
-// var client = new Parcel2GoClient(http, Environment.GetEnvironmentVariable("P2G_CLIENT_ID")!,
-//                                        Environment.GetEnvironmentVariable("P2G_CLIENT_SECRET")!);
-// var quotes = await client.GetQuotesAsync(new QuoteRequest(
-//     new Address("GBR"), new Address("GBR"),
-//     [new Parcel(150, 2, 9, 8, 10)]));
-// foreach (var q in quotes.OrderBy(q => q.TotalPrice).Take(10))
-//     Console.WriteLine($"{q.Service.CourierName} {q.Service.Name} £{q.TotalPrice}");
-```
-
-`System.Text.Json` (which `ReadFromJsonAsync` uses) matches property names case-insensitively, so the PascalCase response maps straight onto these records. `JsonContent.Create` keeps PascalCase names on the request. Only the fields you declare are read – add more to the records as you need them.
-
----
-
-## 8. Testing checklist
+## 7. Testing checklist
 
 - [ ] Token request returns `access_token` on sandbox
 - [ ] Quote request with the minimal body returns a non-empty `Quotes` array
@@ -566,16 +418,3 @@ public class Parcel2GoClient(HttpClient http, string clientId, string clientSecr
 - [ ] Token reused across multiple quotes (not one token per request)
 - [ ] Secret not in source control or client-side code
 - [ ] Switch `P2G_BASE_URL` and credentials to live only when ready
-
----
-
-## 9. After quoting – what comes next
-
-Quoting is the first step of booking. The general flow is:
-
-1. **Quote** (this guide) → user picks a quote; keep its `Service.Slug` and the parcel/address details.
-2. **Create an order** using that service slug plus full sender/recipient addresses and contents (and customs details if `RequiresCustoms` is true).
-3. **Pay** – needs a token with the `payment` scope.
-4. **Get labels and tracking** for the booked order.
-
-Check the *Orders* and *Payment* sections of the Swagger docs for the exact request formats for steps 2–4.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { charmBelow, decide, marketState, sellerTarget, type MarketSale } from "../src/pricing/model";
 
-// K's way of pricing (2026-11-06), on the air fryer that started it: two new sales at £28.12 and £37.73, one used
+// The seller's way of pricing, on the air fryer that started it: two new sales at £28.12 and £37.73, one used
 // sale at £12.79. Prices are totals (free postage here, so item price = total).
 
 const DAY = 86_400_000;
@@ -63,7 +63,7 @@ describe("the seller's rule", () => {
     expect(price([], []).strategy).toBe("ask");
   });
 
-  it("never prices below K's floor", () => {
+  it("never prices below the floor", () => {
     expect(price(newSales, [31.5], { floor: 33 }).price).toBe(33);
   });
 

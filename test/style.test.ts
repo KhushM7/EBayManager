@@ -24,8 +24,8 @@ beforeEach(() => {
   env = { store: memoryStore(), EBAY_ENV: "production", WRITE_MODE: "off" } as Env;
 });
 
-describe("reading K's past replies", () => {
-  it("pairs each answered question with K's reply and drops buyer IDs", () => {
+describe("reading the owner's past replies", () => {
+  it("pairs each answered question with the owner's reply and drops buyer IDs", () => {
     const doc = parseTradingResponse(
       "GetMemberMessages",
       `<GetMemberMessagesResponse><Ack>Success</Ack><MemberMessage>
@@ -42,7 +42,7 @@ describe("reading K's past replies", () => {
     expect(JSON.stringify(r)).not.toContain("buyer_x");
   });
 
-  it("takes only what K typed from eBay's message template", () => {
+  it("takes only what the owner typed from eBay's message template", () => {
     const html = `<html><body><table>eBay header</table><div id="UserInputtedText">Hi,<br>Posted today.<br/>Thanks</div><p>eBay footer &amp; links</p></body></html>`;
     expect(messageText(html)).toBe("Hi,\nPosted today.\nThanks");
   });
@@ -94,7 +94,7 @@ describe("the style guide", () => {
     expect(g.tone).toBeTruthy();
   });
 
-  it("keeps K's edits and who made them", async () => {
+  it("keeps the owner's edits and who made them", async () => {
     await saveStyle(env, cleanGuide({ tone: "x" }, { replies: 5, from: null, to: null, learned: true }));
     const g = await editStyle(env, { signOff: "Thanks, K" }, "K");
     expect(g).toMatchObject({ tone: "x", signOff: "Thanks, K", editedBy: "K", source: { replies: 5 } });

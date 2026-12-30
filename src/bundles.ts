@@ -25,6 +25,11 @@ const SNOOZE_DAYS = 14;
 const CLAUDE_EVERY = 6.5 * DAY;
 const DISMISS_MEMORY = 365 * DAY;
 const MAX_PERCENT = 25;
+/**
+ * The least the discounted listings may be worth together. Below it the discount is pennies to a buyer, and a
+ * pair like £11.99 with £1.99 mostly takes 10% off the dearer one to sell the cheap one.
+ */
+export const MIN_GROUP_VALUE = 20;
 
 export interface BundleItem {
   itemId: string;
@@ -64,6 +69,8 @@ export interface Evaluated extends BundleGroup {
   tiers: Tier[];
   score: number;
   valid: boolean;
+  /** Why it can't run, when it can't. */
+  problem: string | null;
 }
 
 export interface ActiveBundle {
@@ -153,6 +160,12 @@ export function tiersFor(items: BundleItem[]): Tier[] {
   return ([2, 3, 4] as const).filter((n) => n <= units).map((n, k) => ({ count: n, percent: Math.min(base[k], cap) }));
 }
 
+/** The tiers a buyer can still reach with these listings: a "Buy 3" row needs three items left to buy. */
+export function reachable(tiers: Tier[], items: { quantity: number }[]): Tier[] {
+  const units = items.reduce((s, i) => s + Math.max(0, i.quantity), 0);
+  return tiers.filter((t) => t.count <= units);
+}
+
 /** What each tier means in pounds, for the cheapest and the dearest items a buyer could pick. */
 export function examples(items: BundleItem[], tiers: Tier[]) {
   const units = items.flatMap((i) => Array.from({ length: Math.min(4, i.quantity) }, () => i)).sort((a, b) => a.price - b.price);
@@ -162,7 +175,8 @@ export function examples(items: BundleItem[], tiers: Tier[]) {
       const each = pick.map((i) => r2(i.price * (1 - t.percent / 100)));
       const full = r2(pick.reduce((s, i) => s + buyerPays(i.price), 0));
       const pays = r2(each.reduce((s, p) => s + buyerPays(p), 0));
-      return { titles: pick.map((i) => i.title), full, pays, saves: r2(full - pays), youGet: r2(each.reduce((s, p) => s + p, 0)) };
+      // full and pays include eBay's buyer fee (what buyers see); listed and youGet are K's own prices.
+      return { titles: pick.map((i) => i.title), full, pays, saves: r2(full - pays), listed: r2(pick.reduce((s, i) => s + i.price, 0)), youGet: r2(each.reduce((s, p) => s + p, 0)) };
     };
     const low = of(units.slice(0, t.count));
     const high = of(units.slice(-t.count));
@@ -187,14 +201,22 @@ export function evaluate(g: BundleGroup, live: Map<string, BundleItem>): Evaluat
   const items = byHand ? collect : posted;
   for (const i of byHand ? posted : collect) leftOut.push({ itemId: i.itemId, title: i.title, why: byHand ? "it's posted; the rest are collection only" : "collection only; the rest are posted" });
   const tiers = tiersFor(items);
-  const valid = tiers.length > 0;
+  const value = items.reduce((s, i) => s + i.price, 0);
+  const problem =
+    items.length < 2
+      ? `${items.length === 1 ? "has one listing" : "has no listings"} left that can be discounted`
+      : !tiers.length
+        ? "has no room for a discount on every listing"
+        : value < MIN_GROUP_VALUE - 0.005
+          ? `is worth ${gbp(value)} in all, under ${gbp(MIN_GROUP_VALUE)}, too little for a discount to matter`
+          : null;
+  const valid = problem == null;
   // Worth doing: the value on offer, more when it's been sitting (a discount helps slow items most), when people
   // watch it, and when buyers have more to choose from.
-  const value = items.reduce((s, i) => s + i.price, 0);
   const slowShare = items.length ? items.filter((i) => i.listedDays >= 30).length / items.length : 0;
   const watchers = items.reduce((s, i) => s + i.watchers, 0);
   const score = valid ? r2(value * (0.5 + 0.5 * slowShare) * (1 + 0.1 * Math.min(3, watchers)) * (0.5 + Math.min(4, items.length) / 4)) : 0;
-  return { ...g, items, leftOut, tiers, score, valid };
+  return { ...g, items, leftOut, tiers, score, valid, problem };
 }
 
 // --- Finding related listings ---
@@ -335,12 +357,14 @@ export function suggest(s: BundleState, live: Map<string, BundleItem>, orders: n
   const group = s.groups.find((g) => g.id === a.groupId);
   const current = evaluate(group ?? { id: a.groupId, name: a.name, itemIds: a.itemIds, source: a.source, reason: "", at: a.since }, live);
   const onEbay = a.itemIds.filter((id) => live.has(id));
-  // Run down: fewer than two of the listings it covers can still take part.
-  const left = onEbay.filter((id) => current.items.some((i) => i.itemId === id));
-  if (left.length < 2 && !(group && current.valid)) {
-    if (best) return make("swap", best, `"${a.name}" has ${left.length === 1 ? "one listing" : "no listings"} left that can be discounted. ${describe(best)}`);
+  // Run down or no longer worth it: fewer than two of its listings can still take part, none has room for a
+  // discount, or what's left is worth too little. Swap to the best other group, or ask K to turn it off; never
+  // silently, and not before K has seen why.
+  if (!current.valid) {
+    const why = `"${a.name}" ${current.problem ?? "can no longer run"}.`;
+    if (best) return make("swap", best, `${why} ${describe(best)}`);
     if (snoozed(a.groupId)) return null;
-    return withKey({ action: "off", groupId: a.groupId, name: a.name, source: a.source, itemIds: [], tiers: [], exclude: [...live.keys()], why: `"${a.name}" has run down and no other group is ready, so turn bundle discounts off for now.` });
+    return withKey({ action: "off", groupId: a.groupId, name: a.name, source: a.source, itemIds: [], tiers: [], exclude: [...live.keys()], why: `${why} No other group is ready, so turn bundle discounts off for now.` });
   }
   const activeDays = (now - a.since) / DAY;
   if (best && activeDays >= MIN_ACTIVE_DAYS) {
@@ -558,11 +582,15 @@ async function view(env: Env, now: number) {
   if (remember(s, x) || (first && s.groups.length)) await save(env, s);
   const part = (i: BundleItem) => ({ itemId: i.itemId, title: i.title, price: i.price });
   const present = (ids: string[]) => ids.map((id) => live.get(id)).filter((i): i is BundleItem => !!i);
-  const shape = (e: Evaluated) => ({ id: e.id, name: e.name, source: e.source, reason: e.reason, itemIds: e.itemIds.filter((id) => live.has(id)), items: e.items.map(part), leftOut: e.leftOut, tiers: e.tiers, examples: examples(e.items, e.tiers), score: e.score, valid: e.valid });
+  const shape = (e: Evaluated) => ({ id: e.id, name: e.name, source: e.source, reason: e.reason, itemIds: e.itemIds.filter((id) => live.has(id)), items: e.items.map(part), leftOut: e.leftOut, tiers: e.tiers, examples: examples(e.items, e.tiers), score: e.score, valid: e.valid, problem: e.problem });
   const a = s.active;
+  // What's set on eBay, and the rows of it a buyer can still reach: a "Buy 3" row with two listings left is shown
+  // apart, so the page never offers a discount nobody can get.
+  const still = a ? present(a.itemIds) : [];
+  const reach = a ? reachable(a.tiers, still) : [];
   return {
     listings: items.map((i) => ({ ...part(i), unfit: unfit(i) })),
-    active: a && { groupId: a.groupId, name: a.name, since: a.since, days: Math.floor((now - a.since) / DAY), by: a.by, tiers: a.tiers, orders, items: present(a.itemIds).map(part), sold: a.itemIds.filter((id) => !live.has(id)).length, examples: examples(present(a.itemIds), a.tiers), minDays: MIN_ACTIVE_DAYS },
+    active: a && { groupId: a.groupId, name: a.name, since: a.since, days: Math.floor((now - a.since) / DAY), by: a.by, tiers: reach, unreachable: a.tiers.filter((t) => !reach.includes(t)), orders, items: still.map(part), sold: a.itemIds.filter((id) => !live.has(id)).length, examples: examples(still, reach), minDays: MIN_ACTIVE_DAYS },
     suggestion: x && { ...x, title: title(x), guide: guide(x), examples: examples(present(x.itemIds), x.tiers) },
     groups: s.groups.map((g) => shape(evaluate(g, live))).sort((p, q) => q.score - p.score),
     history: s.history,

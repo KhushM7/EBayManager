@@ -26,7 +26,7 @@ export interface Conversation {
   otherParty: string;
   itemId: string | null;
   lastText: string;
-  /** Whether the latest message is K's. */
+  /** Whether the latest message is the seller's. */
   lastMine: boolean;
   lastAt: number | null;
   unread: number;
@@ -38,7 +38,7 @@ const same = (a: string, b: string) => a !== "" && a.toLowerCase() === b.toLower
 const people = (m: any) => ({ from: String(m?.senderUsername ?? m?.sender?.username ?? ""), to: String(m?.recipientUsername ?? "") });
 
 /**
- * K's own username, as eBay's messages spell it. Production's replies name only each message's sender and recipient
+ * The seller's own username, as eBay's messages spell it. Production's replies name only each message's sender and recipient
  * (2026-11-24), so the account's own name is what tells the two sides apart. Kept a week; "" when it can't be read.
  */
 export async function ownUsername(env: Env): Promise<string> {
@@ -64,7 +64,7 @@ export function toConversations(doc: any, own: string): Conversation[] {
       const named = String(c?.otherPartyUsername ?? c?.otherParty?.username ?? "");
       return {
         id: String(c?.conversationId ?? ""),
-        // Whichever of the two isn't K. Without K's own name there's no telling, so nobody is named.
+        // Whichever of the two isn't the seller. Without the seller's own name there's no telling, so nobody is named.
         otherParty: named || (own ? (same(from, own) ? to : from) : ""),
         itemId: /^\d{9,14}$/.test(String(ref ?? "")) ? String(ref) : null,
         lastText: String(m?.messageBody ?? m?.messageText ?? ""),

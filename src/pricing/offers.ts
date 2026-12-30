@@ -5,7 +5,7 @@ import { r2 } from "../util";
 // Best Offers judged against the pricing engine (docs/pricing-engine.md, "Offers"). The principle is the
 // seller's reservation value: accept an offer when it's worth more than carrying on — listing at the
 // engine's recommended price and waiting for a buyer, with the wait's holding cost and impatience counted.
-// Otherwise counter at a price that is, never below K's floor or the market's value floor. Pure: no I/O.
+// Otherwise counter at a price that is, never below the seller's floor or the market's value floor. Pure: no I/O.
 
 
 export interface OfferInput {
@@ -16,7 +16,7 @@ export interface OfferInput {
   /** The engine's latest decision and the main part's market, for this item. */
   decision: Decision;
   market: MarketState | null;
-  /** Postage K charges, so totals convert to item prices. */
+  /** Postage the seller charges, so totals convert to item prices. */
   postage: number;
   floor: number | null;
 }
@@ -24,19 +24,19 @@ export interface OfferInput {
 export interface OfferAnswer {
   action: "accept" | "counter" | "decline";
   counterPrice: number | null;
-  /** What carrying on is worth to K now, item price: the line between accepting and countering. */
+  /** What carrying on is worth to the seller now, item price: the line between accepting and countering. */
   reservation: number;
   reason: string;
 }
 
 /**
- * - Accept an offer at or above the asking price, always: it's what K asked for.
+ * - Accept an offer at or above the asking price, always: it's what the seller asked for.
  * - Accept if the offer is at least the reservation value, and the sale model has a reliable wait to base it on.
  *   Without one, carrying on can't be valued, so accepting less than the asking price is never suggested.
  * - Counter if it's below: at the reservation value, or halfway to the asking price if that's higher (eBay
  *   buyers expect to meet in the middle), never above the asking price, with a precise ending (a precise
  *   counter signals a firm seller, per Backus, Blake & Tadelis).
- * - Decline only a lowball under half the reservation value; K can still counter from the Inbox.
+ * - Decline only a lowball under half the reservation value; the owner can still counter from the Inbox.
  */
 export function answerOffer(i: OfferInput): OfferAnswer | null {
   const d = i.decision;
@@ -46,11 +46,11 @@ export function answerOffer(i: OfferInput): OfferAnswer | null {
   const rec = d.options[1];
   // Present value of carrying on at the recommended price (already net of waiting costs).
   const carryOn = Math.max(0, rec.expectedValue);
-  // Never below the long-run value floor of this item, nor K's floor.
+  // Never below the long-run value floor of this item, nor the seller's floor.
   const valueFloor = i.market?.valueFloor != null ? Math.max(0, i.market.valueFloor - i.postage) : 0;
   if (reliableDays(rec.daysToSell) == null || rec.expectedValue <= 0) {
     // No reliable estimate: the line is three quarters of the asking price (or a floor, if higher), and the answer
-    // is never "accept": a counter K can change, or a decline for a lowball.
+    // is never "accept": a counter the owner can change, or a decline for a lowball.
     const line = r2(Math.min(i.asking, Math.max(i.asking * 0.75, valueFloor, i.floor ?? 0)));
     const why = "How long this would take to sell can't be estimated reliably, so accepting less than your price isn't suggested: it's your call.";
     if (i.offer < i.asking * 0.5) return { action: "decline", counterPrice: null, reservation: line, reason: `£${i.offer.toFixed(2)} is under half your asking price. ${why}` };

@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { push } from "./notify";
 import type { TodoInput } from "./store/todos";
 
-// Whether each outside service the app depends on is working: eBay (K's account sign-in, and eBay itself),
+// Whether each outside service the app depends on is working: eBay (the owner's account sign-in, and eBay itself),
 // Claude, the two sold-data providers and Parcel2Go. Every call records how it went at its one choke point
 // (the token refresh, the Messages API call, each provider's fetch). checkServices, run with the 15-minute poll
 // and the nightly run, turns a broken service into an Inbox to-do with a notification, and resolves it once
@@ -84,7 +84,7 @@ export async function recordFailure(env: Env, s: Service, kind: FailureKind, err
   }
 }
 
-/** Whether a state is bad enough to tell K. */
+/** Whether a state is bad enough to tell the owner. */
 export function isDown(st: ServiceState): boolean {
   if (st.failures === 0) return false;
   if (st.kind === "auth") return true;
@@ -139,7 +139,7 @@ const NAMES: Record<Service, string> = {
 
 const time = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-/** The to-do for a service that's down: what broke, what stops, and what K can do. */
+/** The to-do for a service that's down: what broke, what stops, and what the owner can do. */
 export function serviceTodo(s: Service, st: ServiceState): TodoInput {
   const auth = st.kind === "auth";
   const since = `Failing since ${time(st.firstFailAt ?? Date.now())}${st.failures > 1 ? ` (${st.failures} tries)` : ""}. Last error: ${st.lastError ?? "unknown"}`;
@@ -226,7 +226,7 @@ export async function serviceStatuses(env: Env): Promise<ServiceStatus[]> {
   );
 }
 
-/** Whether K needs to sign in to eBay again (Settings shows Reconnect eBay). */
+/** Whether the owner needs to sign in to eBay again (Settings shows Reconnect eBay). */
 export async function ebayNeedsReconnect(env: Env): Promise<boolean> {
   return isDown(await serviceState(env, "ebay_account"));
 }

@@ -90,7 +90,7 @@ export async function runScheduled(kind: "nightly" | "poll", env: Env, opts: { c
     await checkHeartbeat(env, ["nightly"]);
     // Allowances running low or out, and outside services that are down (eBay sign-in, Claude, sold data),
     // become Inbox to-dos with a notification (store reads only). They run even when the poll failed, as it
-    // does when eBay stops accepting the app's sign-in: that's exactly when K needs to hear.
+    // does when eBay stops accepting the app's sign-in: that's exactly when the owner needs to hear.
     // These stay at every 15 minutes; the poll itself runs every 5.
     if (opts.checks !== false) await checkAllowances(env).catch(swallow(env, "allowances.failed"));
     if (opts.checks !== false) await checkServices(env).catch(swallow(env, "services.failed"));
@@ -150,7 +150,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
     }
     if (request.method === "POST") {
       const result = await decide(env, id, d, session?.user.name ?? "notification link");
-      // The PWA's service worker asks for JSON when K taps Approve or Reject on a notification.
+      // The PWA's service worker asks for JSON when someone taps Approve or Reject on a notification.
       if (request.headers.get("Accept")?.includes("application/json")) return Response.json({ result });
       return html(`<h1>${escHtml(result)}</h1>`);
     }
@@ -184,7 +184,7 @@ const route = async (request: Request, env: Env, url: URL): Promise<Response> =>
 
   const session = await getSession(env, request);
 
-  // For K's checks (scripts/check-production.mjs): a signed-in person, or the DASHBOARD_KEY in a header.
+  // For the owner's checks (scripts/check-production.mjs): a signed-in person, or the DASHBOARD_KEY in a header.
   if (path === "/health") {
     const key = request.headers.get("X-Health-Key") ?? "";
     if (!session && !(env.DASHBOARD_KEY && timingSafeEqual(key, env.DASHBOARD_KEY))) return blank();

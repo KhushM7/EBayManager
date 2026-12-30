@@ -1,6 +1,6 @@
-// eBay Seller Hub "all orders" report (CSV) -> K's past sales. eBay's APIs return only the last 90 days of
+// eBay Seller Hub "all orders" report (CSV) -> past sales. eBay's APIs return only the last 90 days of
 // orders, so older sales come from this report. Only seven columns are ever read; buyers' names, addresses,
-// emails, phone numbers and notes are never extracted. The browser runs this on K's device and sends only the
+// emails, phone numbers and notes are never extracted. The browser runs this on the owner's device and sends only the
 // result; the server validates what it receives with the same rules.
 
 export interface PastSale {
@@ -90,7 +90,7 @@ export function cleanSale(s: any): PastSale | null {
   return { orderId, itemId, title, quantity, price, shipping, date };
 }
 
-/** Reads the report and returns only K's sales: the seven columns above, nothing about buyers. */
+/** Reads the report and returns only the seller's sales: the seven columns above, nothing about buyers. */
 export function readSalesReport(text: string): { sales: PastSale[]; skipped: number } {
   const rows = parseCsv(text);
   const headerAt = rows.findIndex((r) => r.includes(COLUMNS.itemId) && r.includes(COLUMNS.price));

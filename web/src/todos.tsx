@@ -4,9 +4,10 @@ import { api, SignedOut, type Me } from "./api";
 import { ago } from "./format";
 import { useSeen } from "./history";
 import { EASE_OUT, Icons, item, list } from "./ui";
+import { TodayCard } from "./today";
 
 // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. Each leads with what to do.
-// Answers are saved as K's facts; "Let Claude draft" runs the listing review, whose changes come back as
+// Answers are saved as the owner's facts; "Let Claude draft" runs the listing review, whose changes come back as
 // ordinary labels below. Nothing here changes eBay.
 
 export interface Todo {
@@ -26,6 +27,8 @@ export interface Todo {
   decided_at: number | null;
   decided_by: string | null;
   note: string | null;
+  /** The detail as short points, the rest for Details, and raw diagnostics apart (src/brief.ts, todoPoints). */
+  points?: { points: string[]; more: string[]; diagnostics: string | null; warnings?: string[] };
 }
 
 const KIND: Record<Todo["kind"], [string, string, (p: { size?: number }) => any]> = {
@@ -35,6 +38,8 @@ const KIND: Record<Todo["kind"], [string, string, (p: { size?: number }) => any]
 };
 
 const DIAGNOSTICS_MARK = "--- diagnostics ---";
+/** "eBay refused" to-dos that can file the same change again (src/proposals.ts, RETRYABLE_KINDS). */
+const RETRYABLE = ["ebay_refused_price"];
 
 /** Raw diagnostics on an "eBay refused" to-do (src/proposals.ts): shown as they are, with a button to copy them. */
 function Diagnostics({ text }: { text: string }) {
@@ -76,6 +81,47 @@ function Detail({ text: full }: { text: string }) {
   );
 }
 
+/** A line the to-do must not be missed for ("\u26a0 " in the detail, src/brief.ts WARNING_MARK): a red callout, shown first. */
+function Warning({ text }: { text: string }) {
+  return (
+    <p class="todo-warning" role="alert">
+      <Icons.alert size={18} class="mt-0.5 flex-none" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/** A to-do's detail as a few points; the rest behind Details. */
+function Points({ p }: { p: NonNullable<Todo["points"]> }) {
+  return (
+    <>
+      {(p.warnings ?? []).map((w) => (
+        <Warning text={w} />
+      ))}
+      {p.points.length === 1 ? (
+        <p>{p.points[0]}</p>
+      ) : (
+        <ul class="todo-points">
+          {p.points.map((l) => (
+            <li>{l}</li>
+          ))}
+        </ul>
+      )}
+      {p.more.length > 0 && (
+        <details class="brief-details">
+          <summary>Details</summary>
+          <ul class="todo-points">
+            {p.more.map((l) => (
+              <li>{l}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {p.diagnostics && <Diagnostics text={p.diagnostics} />}
+    </>
+  );
+}
+
 function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; owner: boolean; onDone: () => void; onSignedOut: () => void }) {
   const seen = useSeen(t.id);
   const [answer, setAnswer] = useState("");
@@ -83,7 +129,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const act = async (action: "done" | "dismiss" | "answer" | "claude", body: object = {}) => {
+  const act = async (action: "done" | "dismiss" | "answer" | "claude" | "retry", body: object = {}) => {
     setBusy(true);
     setError(null);
     try {
@@ -114,7 +160,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
       </div>
       <div class="mt-3 text-[15px] text-ink-2">
         {t.question && <p class="quote">{t.question}</p>}
-        <Detail text={t.detail} />
+        {t.points ? <Points p={t.points} /> : <Detail text={t.detail} />}
       </div>
       {canAnswer && !result && (
         <label class="mt-3 grid gap-1.5 text-sm font-semibold text-ink-2">
@@ -122,7 +168,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
           <textarea rows={2} value={answer} onInput={(e) => setAnswer((e.target as HTMLTextAreaElement).value)} />
         </label>
       )}
-      {t.kind === "answer" && !owner && <p class="mt-2 text-sm text-muted">K answers this: answers are saved as K's facts about the item.</p>}
+      {t.kind === "answer" && !owner && <p class="mt-2 text-sm text-muted">The owner answers this: answers are saved as the owner's facts about the item.</p>}
       {error && <p class="error mt-3">{error}</p>}
       <AnimatePresence mode="wait">
         {result ? (
@@ -139,6 +185,11 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
             {t.kind === "claude" && (
               <motion.button whileTap={{ scale: 0.95 }} class="btn btn-primary" disabled={busy} onClick={() => act("claude")}>
                 <Icons.sparkles size={16} /> {busy ? "Starting" : "Let Claude draft it"}
+              </motion.button>
+            )}
+            {RETRYABLE.includes(t.code) && (
+              <motion.button whileTap={{ scale: 0.95 }} class="btn btn-primary" disabled={busy} onClick={() => act("retry")}>
+                {busy ? "Filing" : "Try again"}
               </motion.button>
             )}
             {t.kind === "you" && (
@@ -169,8 +220,12 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
   useEffect(() => {
     load();
   }, []);
-  if (!rows?.length) return null;
+  // Last night's summary leads the Inbox, to-dos or not (web/src/today.tsx).
+  const today = <TodayCard me={me} onSignedOut={onSignedOut} />;
+  if (!rows?.length) return <>{today}</>;
   return (
+    <>
+    {today}
     <section aria-label="Suggestions">
       <h2 class="inbox-sub flex items-center gap-2">
         <Icons.sparkles size={18} class="text-accent" /> Your assistant suggests
@@ -183,5 +238,6 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
         </AnimatePresence>
       </motion.ol>
     </section>
+    </>
   );
 }

@@ -2,11 +2,11 @@ import type { Env } from "../env";
 import { b64u } from "../push";
 import { base32Decode } from "./totp";
 
-// The people who may sign in (docs/security.md): K as owner and up to two managers. They are set only by K,
+// The people who may sign in (docs/security.md): the owner and up to two managers. They are set only by the owner,
 // with scripts/people.mjs, which writes the PEOPLE secret to Key Vault. The app never adds, changes or removes
 // anyone, and has no way to. A missing or malformed list lets nobody in (fail closed).
 //
-// PEOPLE is JSON: [{ "email": "...", "name": "K", "role": "owner", "totp": "<base32 secret>" }, ...]
+// PEOPLE is JSON: [{ "email": "...", "name": "Alex", "role": "owner", "totp": "<base32 secret>" }, ...]
 
 export const MAX_PEOPLE = 3;
 

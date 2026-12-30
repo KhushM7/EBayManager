@@ -5,26 +5,26 @@ import { startJob } from "./background";
 import { chooseCategory, choosePrice, editListing, missingSteps, quotePostage, reopenDraft, saveFacts, savePostage, submitDraft } from "./newlisting";
 
 // New-listing drafts and their photos (docs/add-listing.md). Any of the three people can draft and approve
-// (K's decision, 2026-11-05). Nothing here writes to eBay: submitting runs eBay's check and files a
+// (the owner's decision). Nothing here writes to eBay: submitting runs eBay's check and files a
 // create_listing label, which reaches eBay only through the write gate after approval. Photos are stored
 // privately and served only to a signed-in person; the nightly cleanup deletes an abandoned draft's photos
 // after 30 days, and a published listing's 30 days after it went live (eBay keeps its own copies).
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-/** Open drafts at once: a guard against runaway uploads, far above what K needs. */
+/** Open drafts at once: a guard against runaway uploads, far above what's needed. */
 export const MAX_OPEN_DRAFTS = 50;
 export const DRAFT_ABANDON_DAYS = 30;
 export const PUBLISHED_PHOTO_DAYS = 30;
 /** The edits an edited copy may record (docs/add-listing.md, decision 4): ordinary edits, and since 2026-11-13 the photo AI tools (src/imageai.ts). */
 export const ALLOWED_EDITS = ["rotate", "crop", "straighten", "exposure", "contrast", "white_balance", "background", "sharpen", "ai_background", "ai_erase", "ai_upscale"];
 
-const photoKey = (draftId: string, photoId: string, suffix = "") => `drafts/${draftId}/${photoId}${suffix}.jpg`;
+export const photoKey = (draftId: string, photoId: string, suffix = "") => `drafts/${draftId}/${photoId}${suffix}.jpg`;
 
 /** A draft for the app: photo addresses, and what's still needed before it can be submitted. */
-const view = (d: DraftRow) => ({
+export const view = (d: DraftRow) => ({
   ...d,
   photos: d.photos.map((p) => ({ ...p, url: `/api/drafts/${d.id}/photos/${p.id}`, originalUrl: `/api/drafts/${d.id}/photos/${p.id}?original=1` })),
-  missing: d.status === "open" ? missingSteps(d) : [],
+  missing: d.status === "open" && !d.edit_of ? missingSteps(d) : [],
 });
 
 async function readJson(request: Request): Promise<any> {
@@ -43,9 +43,11 @@ export async function handleDrafts(env: Env, request: Request, url: URL, path: s
   const method = request.method;
   const now = Date.now();
 
-  if (path === "/drafts" && method === "GET") return json((await env.store.drafts.list("open")).map(view));
+  // A live listing's photo edit ("Edit photos", src/listingphotos.ts) is a draft too, but not one of the drafts list's.
+  const listed = (rows: DraftRow[]) => rows.filter((d) => !d.edit_of);
+  if (path === "/drafts" && method === "GET") return json(listed(await env.store.drafts.list("open")).map(view));
   if (path === "/drafts/submitted" && method === "GET") {
-    const rows = [...(await env.store.drafts.list("submitted")), ...(await env.store.drafts.list("published"))].slice(0, 30);
+    const rows = listed([...(await env.store.drafts.list("submitted")), ...(await env.store.drafts.list("published"))]).slice(0, 30);
     // Each submitted one says how its label is doing (a failed one shows as such in the list).
     return json(
       await Promise.all(
@@ -143,6 +145,10 @@ export async function handleDrafts(env: Env, request: Request, url: URL, path: s
     }
     return json({ error: "Not found" }, 404);
   }
+
+  // A photo edit takes photo changes, their order and Delete only: never a listing step, and never "submit",
+  // which would publish it as a second listing. Saving it goes through src/listingphotos.ts.
+  if (draft.edit_of && !["order", "delete"].includes(action ?? "")) return json({ error: "This is a photo edit for a live listing: only its photos can change here." }, 409);
 
   const b = await readJson(request);
   const job = async (kind: "draft_review" | "draft_compose" | "draft_price" | "draft_postage") => {

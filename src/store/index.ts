@@ -4,9 +4,9 @@ import { auditRepo, proposalsRepo } from "./proposals";
 import { authRepo } from "./auth";
 import { todosRepo } from "./todos";
 import { draftsRepo } from "./drafts";
-import { jobsRepo, kvRepo, listingsRepo, messagesRepo, ordersRepo, pricingRepo, pushRepo, reportsRepo, soldDataRepo, usageRepo } from "./data";
+import { jobsRepo, kvRepo, listingsRepo, messagesRepo, ordersRepo, pricingRepo, pushRepo, reportsRepo, soldDataRepo, summariesRepo, usageRepo } from "./data";
 
-// The app's data store (replaces Cloudflare D1; docs/architecture.md). Code uses env.store's repositories;
+// The app's data store (docs/architecture.md). Code uses env.store's repositories;
 // only src/store/ knows about documents, and only src/store/cosmos.ts knows about Cosmos DB.
 
 export function makeStore(docs: DocStore) {
@@ -27,6 +27,7 @@ export function makeStore(docs: DocStore) {
     jobs: jobsRepo(docs),
     todos: todosRepo(docs),
     drafts: draftsRepo(docs),
+    summaries: summariesRepo(docs),
   };
 }
 

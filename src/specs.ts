@@ -6,11 +6,11 @@ import { categoryAspects } from "./ebay/browse";
 import { list, stripHtml as strip } from "./util";
 
 // Published specifications for an exactly identified product (docs/listing-assistant.md, "never assume"):
-// dimensions, weight, model number and other manufacturer facts, so K doesn't have to measure or look them
+// dimensions, weight, model number and other manufacturer facts, so the seller doesn't have to measure or look them
 // up. Claude (Sonnet, with Anthropic's web search) identifies the product from the listing, searches, and
 // records each spec with the page it came from. The code keeps a spec only if its source is a page that
 // search actually returned in this call, and keeps none unless Claude is sure of the exact product. Condition,
-// faults and what's included never come from the web: those are K's.
+// faults and what's included never come from the web: those are the seller's.
 
 export interface PublishedSpec {
   /** eBay item specific name where one fits (Item Width, Item Weight, MPN), else a plain label. */

@@ -3,7 +3,7 @@ import { trading } from "./trading";
 import { list, num } from "../util";
 
 // Account history for the first-day audit (docs/listing-assistant.md), read with Trading read verbs only:
-// recently sold and ended-unsold listings, K's past answers to buyers, and the seller record. Buyer IDs are
+// recently sold and ended-unsold listings, the seller's past answers to buyers, and the seller record. Buyer IDs are
 // used only in memory and never stored.
 
 const DAY = 86_400_000;
@@ -74,7 +74,7 @@ export async function getSoldAndUnsold(env: Env): Promise<{ sold: RecentSale[]; 
   return { sold, unsold };
 }
 
-/** One of K's past answers to a buyer, with what the buyer asked. No buyer IDs. */
+/** One of the seller's past answers to a buyer, with what the buyer asked. No buyer IDs. */
 export interface PastReply {
   question: string;
   reply: string;
@@ -93,7 +93,7 @@ export function toAnswered(doc: any): PastReply[] {
     .filter((r) => r.reply);
 }
 
-/** K's answers to buyer questions over the last year (eBay keeps about that long), newest windows first. */
+/** The seller's answers to buyer questions over the last year (eBay keeps about that long), newest windows first. */
 export async function getAnsweredQuestions(env: Env, maxReplies = 80): Promise<PastReply[]> {
   const out: PastReply[] = [];
   const now = Date.now();
@@ -113,7 +113,7 @@ export async function getAnsweredQuestions(env: Env, maxReplies = 80): Promise<P
   return out.slice(0, maxReplies);
 }
 
-/** The words K typed in a sent eBay message: eBay wraps them in its own template. */
+/** The words the seller typed in a sent eBay message: eBay wraps them in its own template. */
 export function messageText(html: string): string {
   const typed = html.match(/<div[^>]*id="UserInputtedText"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? html;
   return typed
@@ -129,7 +129,7 @@ export function messageText(html: string): string {
     .trim();
 }
 
-/** K's sent messages (the Sent folder) over the last year, for messages that weren't question answers. */
+/** The seller's sent messages (the Sent folder) over the last year, for messages that weren't question answers. */
 export async function getSentMessages(env: Env, max = 40): Promise<PastReply[]> {
   const end = new Date();
   const start = new Date(end.getTime() - 365 * DAY);

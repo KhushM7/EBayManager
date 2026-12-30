@@ -5,8 +5,8 @@ import type { MessagesApi } from "../src/claude";
 import { addRule, draftRule, getRules, MAX_RULES, removeRule, ruleProblem, RULE_SYSTEM, standingFacts, withListingRules } from "../src/guidance";
 import { COMPOSE_SYSTEM } from "../src/newlisting";
 
-// K's standing rules for how listings are written (src/guidance.ts): K's feedback becomes a rule every later
-// listing follows. Wording rules shape the text; standing facts are K's own facts; neither outranks the fixed rules.
+// The owner's standing rules for how listings are written (src/guidance.ts): their feedback becomes a rule every later
+// listing follows. Wording rules shape the text; standing facts are the owner's own facts; neither outranks the fixed rules.
 
 let env: Env;
 beforeEach(() => {
@@ -23,7 +23,7 @@ const claude = (answer: unknown, seen: string[] = []): MessagesApi => ({
 });
 
 describe("listing rules", () => {
-  it("keeps K's rule and adds it to the writing prompt, below the fixed rules", async () => {
+  it("keeps the owner's rule and adds it to the writing prompt, below the fixed rules", async () => {
     await addRule(env, { kind: "wording", text: "Head the list of flaws 'Problems', not 'Flaws'." }, "K");
     await addRule(env, { kind: "fact", text: "From a pet-free, smoke-free home." }, "K");
     const rules = await getRules(env);
@@ -56,7 +56,7 @@ describe("listing rules", () => {
     const draft = await draftRule(env, "dont label the flaws section flaws, label it problems", claude({ ok: true, kind: "wording", text: "Head the list of flaws 'Problems', not 'Flaws'.", replaces: old.id, note: "Replaces the 'Flaws' heading rule" }, seen));
     expect(draft).toMatchObject({ ok: true, kind: "wording", replaces: old.id });
     expect(seen[0]).toContain(`[${old.id}]`);
-    // Nothing is saved until K confirms.
+    // Nothing is saved until the owner confirms.
     expect(await getRules(env)).toHaveLength(1);
     const rules = await addRule(env, draft, "K");
     expect(rules.map((r) => r.text)).toEqual(["Head the list of flaws 'Problems', not 'Flaws'."]);
@@ -71,7 +71,7 @@ describe("listing rules", () => {
     expect(link.note).toMatch(/web address/);
   });
 
-  it("uses K's own words when Claude isn't available", async () => {
+  it("uses the owner's own words when Claude isn't available", async () => {
     expect(await draftRule(env, "  Always say collection is   welcome first. ")).toMatchObject({ ok: true, kind: "wording", text: "Always say collection is welcome first." });
   });
 });

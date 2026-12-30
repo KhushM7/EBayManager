@@ -7,7 +7,7 @@ It cannot change anything, and that isn't left to its instructions: the tools it
 is no tool to propose, approve, reject, pause or edit. For anything waiting it gives the link, and the person
 decides in the app.
 
-**Built in K's developer environment against Sandbox, but not yet tested (2026-11-19).** The agent and its tool
+**Built in the owner's developer environment against Sandbox, but not yet tested (2026-11-19).** The agent and its tool
 are in place; the test questions couldn't run because the environment has no Copilot credits (below).
 
 - **New agent screen:** Agents → New agent opens a single Build page (Instructions, then Model, Channels, Skills,
@@ -15,7 +15,7 @@ are in place; the test questions couldn't run because the environment has no Cop
   agent came with a web search tool and a "Work IQ" tool, both removed so it answers only from EBayManager.
 - **The MCP form** (Tools → + → Model Context Protocol) asks for: server name `EBayManager (read-only)`, a
   description, server URL `https://ebay-autopilot-sandbox-wrpoyt.azurewebsites.net/api/ro/mcp`, Authentication
-  **API key**, Parameter type **Header**, Header name `X-Api-Key`, and Key value (K pasted the key). Add then opens
+  **API key**, Parameter type **Header**, Header name `X-Api-Key`, and Key value (the owner pasted the key). Add then opens
   "Creating a connection", which asks for the key again, then "Select a connection" → Add.
 - **The tools:** the tool's permissions list exactly the nine below, each switched on, and nothing else.
 - **Two warnings** after adding: "We couldn't share the connection … with the agent. Users may not be able to invoke
@@ -24,15 +24,15 @@ are in place; the test questions couldn't run because the environment has no Cop
   they then loaded.
 - **Not tested: no credits.** Preview answers "You need credits to continue … This environment is out of credits"
   (`EnforcementUsageCredits`), and the credit counter shows 0. Running the agent needs Copilot Credits: a trial or
-  paid capacity, which is K's decision. Nothing was started. The test questions below are still to do.
+  paid capacity, which is the owner's decision. Nothing was started. The test questions below are still to do.
 - Not published, no Teams channel, not shared.
 
 ## What was checked first
 
-The plan asked whether the existing `/mcp` route could be used. It can't: `/mcp` is K's own tool set
+The plan asked whether the existing `/mcp` route could be used. It can't: `/mcp` is the owner's own tool set
 (`src/tools.ts`), it includes tools that file proposals and pause changes, and it is switched off on the real
 account. So the read-only API has its own MCP endpoint with read-only tools: `POST /api/ro/mcp`, same key
-(`src/ro/handler.ts`, `RO_TOOLS`). `test/readonly.test.ts` checks the tool list and that K's tools are refused there.
+(`src/ro/handler.ts`, `RO_TOOLS`). `test/readonly.test.ts` checks the tool list and that the owner's tools are refused there.
 
 | Tool | Answers |
 | --- | --- |

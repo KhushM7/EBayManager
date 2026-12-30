@@ -7,9 +7,11 @@
 // The stand-ins replace globalThis.fetch for those hosts only, inside this dev server. Real photos from the
 // browser are stored in memory and served back; nothing leaves the machine.
 
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ViteDevServer } from "vite";
+import { briefFor } from "../src/brief";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const H = 3_600_000;
@@ -18,7 +20,12 @@ interface Real {
   env: any;
   handleDrafts: (env: any, req: Request, url: URL, path: string, user: { name: string }) => Promise<Response | null>;
   decide: (env: any, id: string, decision: "approve" | "reject", by: string) => Promise<string>;
+  handleListingPhotos: (env: any, req: Request, path: string, user: { name: string }) => Promise<Response | null>;
 }
+
+/** Edit photos: each sample listing's photos on eBay's picture host (the test photos, served by the stand-in below). */
+const SHOTS = ["front", "side", "label"];
+const listingPictures = (itemId: string) => SHOTS.map((s) => `https://i.ebayimg.com/images/g/mock-${itemId}-${s}/s-l1600.jpg`);
 let real: Promise<Real> | null = null;
 
 /** The photo check's and the listing writer's system prompts (src/newlisting.ts), to tell the jobs apart. */
@@ -82,6 +89,8 @@ const ASPECTS = [
 ];
 
 let itemNo = 110_599_000_000;
+/** Photo lists changed through Edit photos, by item. */
+const editedPictures = new Map<string, string[]>();
 
 /** The stand-ins for every outside service the drafts server calls. */
 function standIns(realFetch: typeof fetch): typeof fetch {
@@ -95,6 +104,11 @@ function standIns(realFetch: typeof fetch): typeof fetch {
       const images = Array.isArray(content) ? content.filter((b: any) => b.type === "image").length : 0;
       await wait(1500);
       return message(claudeAnswer(system, images));
+    }
+    // A sample listing's photo on eBay's picture host: one of the test photos.
+    if (u.startsWith("https://i.ebayimg.com/images/g/mock-")) {
+      const shot = SHOTS.find((s) => u.includes(`-${s}/`)) ?? "front";
+      return new Response(readFileSync(path.join(root, "test/fixtures-photos", `${shot}.jpg`)), { headers: { "Content-Type": "image/jpeg" } });
     }
     if (u.includes("ebay.com")) {
       if (u.includes("/identity/v1/oauth2/token")) return Response.json({ access_token: "app", expires_in: 7200 });
@@ -112,7 +126,22 @@ function standIns(realFetch: typeof fetch): typeof fetch {
         const call = String((init?.headers as any)?.["X-EBAY-API-CALL-NAME"]);
         await wait(call === "VerifyAddFixedPriceItem" ? 900 : 300);
         const reply =
-          call === "VerifyAddFixedPriceItem"
+          call === "GetItem"
+            ? (() => {
+                const id = /<ItemID>(\d+)<\/ItemID>/.exec(String(init?.body ?? ""))?.[1] ?? "0";
+                const urls = editedPictures.get(id) ?? listingPictures(id);
+                return `<Ack>Success</Ack><Item><ItemID>${id}</ItemID><Title>Sample listing ${id}</Title><SellingStatus><ListingStatus>Active</ListingStatus></SellingStatus><PictureDetails>${urls.map((x) => `<PictureURL>${x}</PictureURL>`).join("")}</PictureDetails></Item>`;
+              })()
+            : call === "ReviseFixedPriceItem"
+              ? (() => {
+                  // Remember a photo change, so Edit photos opens with it next time, as eBay would.
+                  const body = String(init?.body ?? "");
+                  const id = /<ItemID>(\d+)<\/ItemID>/.exec(body)?.[1];
+                  const urls = [...body.matchAll(/<PictureURL>([^<]+)<\/PictureURL>/g)].map((m) => m[1]);
+                  if (id && urls.length) editedPictures.set(id, urls);
+                  return "<Ack>Success</Ack>";
+                })()
+            : call === "VerifyAddFixedPriceItem"
             ? "<Ack>Success</Ack><Fees><Fee><Name>InsertionFee</Name><Fee>0.0</Fee></Fee></Fees>"
             : call === "UploadSiteHostedPictures"
               ? `<Ack>Success</Ack><SiteHostedPictureDetails><FullURL>https://i.ebayimg.com/images/mock-${Date.now()}.jpg</FullURL></SiteHostedPictureDetails>`
@@ -146,7 +175,7 @@ function standIns(realFetch: typeof fetch): typeof fetch {
 async function load(server: ViteDevServer): Promise<Real> {
   const mod = (p: string) => server.ssrLoadModule(path.join(root, p));
   globalThis.fetch = standIns(globalThis.fetch.bind(globalThis));
-  const [{ memoryStore }, { memoryPhotoStore }, drafts, proposals, newlisting] = await Promise.all([mod("src/store/index.ts"), mod("src/photos.ts"), mod("src/drafts.ts"), mod("src/proposals.ts"), mod("src/newlisting.ts")]);
+  const [{ memoryStore }, { memoryPhotoStore }, drafts, proposals, newlisting, listingPhotos] = await Promise.all([mod("src/store/index.ts"), mod("src/photos.ts"), mod("src/drafts.ts"), mod("src/proposals.ts"), mod("src/newlisting.ts"), mod("src/listingphotos.ts")]);
   prompts.review = newlisting.REVIEW_SYSTEM;
   prompts.compose = newlisting.COMPOSE_SYSTEM;
   prompts.parcel = newlisting.PARCEL_SYSTEM;
@@ -170,7 +199,7 @@ async function load(server: ViteDevServer): Promise<Real> {
     PARCEL2GO_CLIENT_ID: "mock",
     PARCEL2GO_CLIENT_SECRET: "mock",
   };
-  return { env, handleDrafts: drafts.handleDrafts, decide: proposals.decide };
+  return { env, handleDrafts: drafts.handleDrafts, decide: proposals.decide, handleListingPhotos: listingPhotos.handleListingPhotos };
 }
 
 /**
@@ -180,11 +209,11 @@ async function load(server: ViteDevServer): Promise<Real> {
 export async function draftsMock(server: ViteDevServer, req: any, res: any, raw: Buffer, sample: { proposals: any[] }): Promise<boolean> {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname.slice(4);
-  const isDrafts = p.startsWith("/drafts");
+  const isDrafts = p.startsWith("/drafts") || /^\/listings\/\d+\/photos\//.test(p);
   const isInbox = p === "/proposals" || p === "/proposals/decide";
   if (!isDrafts && !isInbox) return false;
   real ??= load(server);
-  const { env, handleDrafts, decide } = await real;
+  const { env, handleDrafts, decide, handleListingPhotos } = await real;
   const reply = async (r: Response) => {
     res.statusCode = r.status;
     r.headers.forEach((v, k) => res.setHeader(k, v));
@@ -193,7 +222,7 @@ export async function draftsMock(server: ViteDevServer, req: any, res: any, raw:
 
   if (isDrafts) {
     const request = new Request(url, { method: req.method, headers: { "Content-Type": String(req.headers["content-type"] ?? "") }, body: req.method === "POST" ? new Uint8Array(raw) : undefined });
-    const out = await handleDrafts(env, request, url, p, { name: "K" });
+    const out = p.startsWith("/listings/") ? await handleListingPhotos(env, request, p, { name: "K" }) : await handleDrafts(env, request, url, p, { name: "K" });
     await reply(out ?? Response.json({ error: "Not found" }, { status: 404 }));
     return true;
   }
@@ -203,7 +232,9 @@ export async function draftsMock(server: ViteDevServer, req: any, res: any, raw:
   if (p === "/proposals" && req.method === "GET") {
     const rows = await env.store.proposals.listByStatus(status, "desc", 200);
     const mine = rows.map((r: any) => ({ ...r, item_title: null, item_price: null, payload: JSON.parse(r.payload) }));
-    await reply(Response.json([...mine, ...sample.proposals.filter((x) => x.status === status)]));
+    // As the real /api/proposals does: each with its short points (src/brief.ts).
+    const all = [...mine, ...sample.proposals.filter((x) => x.status === status)].map((x) => ({ ...x, brief: briefFor(x) }));
+    await reply(Response.json(all));
     return true;
   }
   const body = JSON.parse(raw.toString() || "{}");

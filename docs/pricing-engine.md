@@ -1,23 +1,11 @@
 # The pricing engine
 
-The engine sets prices, answers offers and spots bundle opportunities. It doesn't pick a number from comparables. It works out **how likely an item is to sell at each price, how fast, and what K would keep**, then chooses the strategy with the best expected profit:
-- **compete:** at the cheaper end of current sales, where the value isn't harmed;
-- **hold:** at a higher price, when today's market is a temporary race to the bottom;
-- **clear:** when value is falling for good.
+The technical reference for `src/pricing/`: how a price is worked out, the maths, the data it keeps and the
+research behind it. For the ideas in plain words and the complete list of selling rules with their numbers, read
+[selling-system.md](selling-system.md) first. Sold-price sources are in [sold-price-data.md](sold-price-data.md).
 
-It learns from every outcome. Every price is still a proposal K approves.
-
-Designed 2026-11-03. It replaces the single "lower end of comparables" rule in [pricing-and-promotion.md](pricing-and-promotion.md) and uses the sources in [sold-price-data.md](sold-price-data.md).
-
-## What the research says
-
-| Finding | Source | How the engine uses it |
-| --- | --- | --- |
-| Sell-through matters more than matching the going price. 200 listed with 15 sold in 90 days is saturated, whatever the price | [SellerSupport](https://www.sellersupport.io/blog/ebay-pricing-strategy), [Privy](https://getprivy.co.uk/articles/ebay-pricing-strategy) | Saturation (weeks of supply) is a core input, not a footnote |
-| Cheaper comparable listings sell first; pricing at the average leaves items sitting | [Privy](https://getprivy.co.uk/articles/ebay-pricing-strategy) | The sale-probability curve depends on the item's rank on the current price ladder |
-| On eBay, sale probability depends on price relative to the item's value, not on price alone; a higher price means a lower sale probability but a higher expected price | [Einav et al.](https://pages.stern.nyu.edu/~tkuchler/PDF/EinavKuchlerLevinSundaresan_AEJMicro.pdf), [Levin et al.](https://web.stanford.edu/~jdlevin/Papers/AFP.pdf) | Price is modelled relative to market value |
-| The price worth holding out for rises with how often buyers arrive and falls with the cost of waiting | [optimal stopping](https://arxiv.org/pdf/2609.23845); markdown research: [IJPR 2025](https://www.tandfonline.com/doi/full/10.1080/00207543.2025.2461133?af=R), [arXiv](https://arxiv.org/html/2608.23046v1) | The hold or sell decision is expected profit with a holding cost and impatience |
-| Used goods depreciate steadily and drop 10–20% around new-model launches; a dip is only temporary once seasonality and depreciation are removed | [Swappa](https://swappa.com/blog/best-time-to-sell-electronics/), [mean reversion](https://en.wikipedia.org/wiki/Mean_reversion_(finance)), [regime models](https://arxiv.org/pdf/1909.05761) | Regime detection splits the trend, the season and the shock, and only holds when history shows recovery |
+The engine never writes to eBay. Its result is a decision (a strategy, a price, three options, a reason and a
+confidence) that feeds a proposal a person approves.
 
 ## The pipeline
 
@@ -27,211 +15,210 @@ listing ──► 1 Identify ──► 2 Gather ──► 3 Match ──► 4 Ma
                └─ bundle? ────┴─ price each component and add up            └── 7 Learn ◄────┘ outcomes
 ```
 
-### 1. Identify the item (Claude Haiku, structured output)
+| Step | File | Entry point |
+| --- | --- | --- |
+| 1, 3 | `src/pricing/identify.ts` | `identify()`, `matchTitles()` |
+| 2 to 6, end to end | `src/pricing/engine.ts` | `priceItem()`, `priceListing()`, `currentPricing()` |
+| 4 to 6, pure maths | `src/pricing/model.ts` | `marketState()`, `sellerTarget()`, `decide()` |
+| 7 | `src/pricing/learn.ts` | `learnParams()` (nightly) |
+| Offers | `src/pricing/offers.ts` | `answerOffer()` |
+| Nightly review | `src/pricing/review.ts` | `reviewPrices()` |
+| Actions from the app | `src/pricing/actions.ts` | `proposeEnginePrice()`, `setOwnPrice()`, `priceCheck()` |
 
-From the listing (title, item specifics, description, condition), Claude returns:
-- **Product identity:** brand, model, variant, and model number or GTIN when stated.
-- **Components:** for a bundle ("keyboard + remote + manual"), each part with its own search, plus which parts carry value.
-- **Search:** the words every match must contain (model numbers and digits kept, such as the "2" in Buds 2 Pro), and the words that mean a different product ("case for", "replacement", "Pro" when the item isn't a Pro).
-- **Can it be priced?** If the title is too vague ("designer ceiling lights"), it says so and names what to ask K (brand, model, size). The engine then asks instead of guessing.
+### 1. Identify (Claude Haiku, structured output)
+
+From the listing's title, item specifics, full description, up to 3 photos and the owner's facts, Claude returns:
+
+- **Product identity:** brand, model, variant, model number or GTIN when stated, and key facts with their source.
+- **Condition:** new, used, parts or unknown, only when a source says so. For parts, a **fault**: `minor` (one
+  named fault with a simple fix, the rest stated working), `major` or `unknown`.
+- **Components:** for a bundle ("keyboard + remote + manual"), each part with its own search, and which parts
+  carry value. Manuals and cables aren't searched.
+- **Search:** 2 to 6 words every match must contain (model numbers and digits kept), plus alternate searches.
+- **Can it be priced?** If the listing is too vague, a specific question for the owner instead of a guess.
+
+Identities are cached per listing until the title, condition, description, first photo or the owner's facts change
+(`IDENTITY_VERSION` invalidates them all). Without Claude, word rules stand in (`identifyByRules`), and the result
+says so with halved confidence.
 
 ### 2. Gather
 
-For each product or component:
-- **Sold:** Trawl and CompsAPI are both used and **pooled**, with duplicates removed by eBay item number. Up to 2 years of history, each sale with its date. CompsAPI supplies the real Best Offer prices; Trawl adds depth.
-- **Current supply:** eBay Browse active listings, with price, postage, condition, seller count, and `estimatedSoldQuantity` for live sales.
-- **K's own sales and past listings,** including how long each took to sell.
-
-The searches are cached for 30 days and capped per provider each month.
+- **Sold:** Trawl and CompsAPI, both used and pooled, each eBay item counted once, up to 2 years back (CompsAPI
+  gives at most 1). If the main search finds under 5 sales, alternate searches are tried. Searches are cached for
+  30 days and capped per provider each month.
+- **Current supply:** eBay Browse active listings (up to 100), with price, postage and condition.
+- **The owner's own listing** is excluded from its own evidence.
 
 ### 3. Match (Claude Haiku)
 
-Each candidate sale or listing is checked against the identity: same product, model and variant, the same bundle contents (with or without the extras), and the same condition group. Accessories, parts, lots and other models are dropped. Claude gets the titles in batches of up to 100 and returns which ones match. This replaces the word-based junk filter, which wrongly dropped "Lot of 2 Pairs" and kept unrelated ceiling lights.
+Each sold and active title is graded against the identity, with the condition eBay or the provider reports:
+**exact** (same product, variant, contents and condition group), **close** (a valued difference, with a factor that
+brings the comparable to the owner's item) or dropped. Close comparables count `CLOSE_WEIGHT` = 0.35 of an exact
+one. Grades are cached.
 
 ### 4. Market state
 
-All prices are compared as **what the buyer pays in total** (price plus postage), because that's what buyers rank on. The engine calculates:
+All prices are buyer totals (price plus postage). Missing postage is filled with the market's typical (median)
+postage. `marketState()` calculates:
 
 | Measure | How |
 | --- | --- |
-| Recent clearing price `m_now` | Median of matched sales in the last 30 days (60 if thin), condition-adjusted |
-| Long-run price `m_long` | Median over 6 to 24 months, after the depreciation trend is removed |
-| Depreciation trend | Robust slope (Theil–Sen) of log price against time over the full history |
-| Seasonality | Month-of-year index, once there are at least 13 months of sales; otherwise none |
-| Spread `s` | Interquartile range of recent sales |
-| Demand `d` | Matched sales per week, over the last 4 weeks and the last 13 |
-| Supply `n` | Matched active listings now, and the cheapest one |
-| Saturation | Weeks of supply: `n / d` |
-| Ladder | Sorted current active totals (where K's price would rank) |
+| Recent clearing price `mNow` | Weighted median of the last 30 days, widening to 60, 90 and 180 until there are 3 sales' worth; failing that, all history brought to today's value |
+| Long-run price `mLong` | Weighted median of sales older than 45 days, brought to today's value |
+| Value floor | Lower quartile of the same |
+| Depreciation trend | Theil–Sen slope of log price against age, only with 6+ sales' worth |
+| Spread | Interquartile range (`p25`, `p75`) of recent sales |
+| Demand | Sales per day over the last 28 and 91 days |
+| Supply | Matched active listings (weighted), and the cheapest |
+| Weeks of supply | Supply divided by weekly demand |
+| Dip and recovery | How far `mNow` sits below `mLong`, and the median time past dips took to recover (weekly medians of de-trended prices) |
 
-**Regime.** Each item's market is classed as one of:
-- **Normal:** recent prices sit within the usual band.
-- **Race to the bottom:** `m_now` is well below `m_long` after trend and season (default more than 12%), with sales volume and supply both up. It's **temporary** if past dips in this product's history recovered within a few months (measured as a half-life from the de-trended series). Otherwise it's **structural**.
-- **Structural decline:** a steady downward trend, or a new-model launch effect. Waiting loses money.
-- **Thin:** fewer than 3 sales in 90 days. Low confidence; the engine prefers to ask K or to hold near `m_long`.
+Outliers are removed first (`withoutOutliers`). The regime (normal, race to the bottom, decline, thin) follows from
+these figures; the thresholds are listed in [selling-system.md](selling-system.md#strategies-by-market-regime).
 
-### 5. The sale model: how likely is it to sell at each price?
+### 5. The sale model
 
-The chance of selling on any given day at total price `p` is modelled as:
+The chance of selling on any day at total price `p`, against market price `m`:
 
 ```latex
-h(p) = \frac{d \cdot \alpha}{n + 1} \cdot \frac{1}{1 + e^{(p - m)/\tau}}
+h(p) = \min\left(0.95,\; \frac{d \cdot \alpha}{n + 1} \cdot \frac{2}{1 + e^{(p - m)/(\tau m)}}\right)
 ```
 
-- `d / (n + 1)` is K's fair share of current demand.
-- The S-shaped curve gives cheaper prices (relative to the market price `m`) a bigger share.
-- `τ` (how sensitive buyers are to price) and `α` (how well K's listings convert) are **learned** (step 7).
+- `d / (n + 1)` is a fair share of current demand among `n` competitors; the logistic gives cheaper prices a
+  bigger share, up to double.
+- `τ` (price sensitivity, default 0.08) and `α` (conversion, default 1) are learned per category group (step 7).
+- Expected days to sell is `1 / h(p)`. Estimates over a year are treated as "no reliable estimate"
+  (`reliableDays`, `MAX_DAYS`), and then the model's figures aren't used to accept offers or promote.
 
-From `h(p)` the engine gets the **expected days to sell**, `1 / h(p)`, and the chance of selling within 7, 30 and 90 days.
+Days to sell is not shown on price cards: each option shows instead where it sits among live listings and sales.
 
 ### 6. Decide
 
-For each candidate price, on a grid from the floor up to the ceiling, the expected value of listing at that price is:
+The expected present value of listing at `p`:
 
 ```latex
-V(p) = \frac{h(p)\,\big(\text{net}(p)\big) - c}{h(p) + \delta}
+V(p) = \frac{h(p)\,\mathrm{net}(p) - c}{h(p) + \delta}
 ```
 
-- `net(p)` is the price minus eBay's fees (0% final value fee for UK private sellers; set in Settings for business sellers) and minus any Promoted Listings rate.
-- `c` is a small daily holding cost: storage, attention, and money tied up. Default 2p a day.
-- `δ` is impatience. Default 0.1% a day, so £1 in 30 days is worth about 97p today.
+- `net(p)` is the total less fees (0% final value fee for a UK private seller), any ad rate and postage.
+- `c` is the holding cost (2p a day); `δ` is impatience (0.1% a day).
 
-The best price is the one that maximises `V(p)`. That's where "sell faster at a lower price" and "hold out for more" balance, under the current market.
+For a normal market the price comes from the owner's seller rule (`sellerTarget`): just under the cheapest realistic
+same-condition listing, never below the lowest same-condition sale. Without same-condition evidence it optimises
+`V(p)` within the cheaper half of current sales. A race to the bottom compares `V` now against holding at the
+recovered price; a decline optimises within the cheaper quarter. Then the ending is applied, the floor and the 10%
+step are enforced, three options are built (quicker, recommended, higher), and the reason is written last, for the
+price actually chosen. Confidence is:
 
-**Strategies:**
-- **Compete (normal market):** use the best price, kept inside the **cheaper half of current sales** (between their 25th and 55th percentile) so the listing is picked early. It never undercuts the cheapest true comparable by more than needed, and never goes below the floor or below "value harmed": the lower quartile of long-run sales.
-- **Hold (temporary race to the bottom):** compare selling now in the crashed market with holding at the recovered price, using the forecast recovery and its half-life. Hold when holding's expected profit beats selling now by more than 10%, at a price that sells quickly once the market recovers. The proposal says "Hold at £X; the market is temporarily flooded and historically recovers in about N weeks". The engine re-checks nightly and switches as soon as the shock fades.
-- **Clear (structural decline):** price for a quick sale now, because each week costs value.
-- **Ask (thin or unidentified):** no price; a question to K.
+```
+min(1, effective sales / 15) × (1 − min(0.5, spread / mNow)) × 0.6 if thin × 0.6 if adjusted
+```
 
-Guardrails stay in code: K's floor, at most 10% per step unless K approves a larger jump, one change per 7 days, and nothing below the floor.
+A bundle is priced as the **sum of its parts** (`sumOfParts`): each component on its own market, one postage
+charge, no bundle premium or discount until real sales of the same bundle show one. A part with no evidence is
+left out and named; only an unpriced main part makes the engine ask.
 
-### 7. Learn: the evolvable part
+### 7. Learn
 
-The engine keeps a **record of every prediction**: price, regime, predicted days to sell, and expected profit. It then learns from what actually happens.
+Nightly (`learnParams`), from the last 120 days:
 
-- **K's listings:** an item listed at a price relative to the market either sold after `t` days or is still unsold (a "censored" outcome). These outcomes update `τ` and `α` by maximum likelihood on the survival model.
-- **The market's own listings:** comparables tracked daily on Browse that disappear early (probable sales), or keep sitting, with their price relative to the market. This gives many more examples of how fast items sell at each price point, and is how the engine learns quickly while K only sells about one item a month.
-- **Parameters by category group:** each group (headphones, phone cases, home appliances and so on) has its own versioned parameters, shrunk toward the global ones when its data is thin, so one odd sale can't swing it.
-- **Monitoring:** the Metrics screen shows predicted against actual days to sell, and the share of K's items that sold within their predicted window. If the model is consistently wrong in one direction, its parameters move. If accuracy drops, the engine falls back to the safe default (compete at the median of current sales) and says so.
+- **Competitors' listings:** pairs of daily Browse snapshots of the same search, 3 to 21 days apart. A listing gone
+  from the later one probably sold; one still there is a censored (unsold) observation. This is where most data
+  comes from, since the shop sells only a few items a month.
+- **The owner's own listings:** one observation per stretch at one price (a change of more than 1% starts a new
+  stretch), sold or not, weighted 3 times a competitor's.
 
-### Bundles
+`fitParams` fits `τ` and `α` by maximum likelihood on the exponential survival model, with a grid search. A fit at
+the edge of the grid means the data can't tell, so that parameter stays at the prior. Each fit is shrunk toward
+the prior by `n / (n + 20)` and kept within `τ` 0.03 to 0.25 and `α` 0.4 to 2.5. Each category group is shrunk
+toward the global fit, which is shrunk toward the defaults. Fewer than 5 outcomes: the prior is used as is.
 
-**Pricing a bundle (K's request).** A listing with several items ("keyboard + remote + manual") is priced as the **sum of its components**, each found and matched separately. That's adjusted by:
+## Offers
+
+`answerOffer()` judges a Best Offer against the owner's reservation value: the present value of carrying on at the
+recommended price (`V` above), never below the floor or the value floor. The accept, counter and decline lines
+are in [selling-system.md](selling-system.md#best-offers). It runs from the 5-minute poll (`src/inbox.ts`) on a
+fresh engine check; Claude only words the message to the buyer.
+
+## Offer thresholds
+
+eBay refuses a new price at or under a listing's Best Offer auto-accept or auto-decline price. So when a price
+proposal is applied, the write gate reads the listing (`GetItem`) and sends `ListingDetails.BestOfferAutoAcceptPrice`
+and `ListingDetails.MinimumBestOfferPrice` in the same `ReviseFixedPriceItem` call (`planThresholds()` in
+`src/pricing/thresholds.ts`). Each keeps its share of the old price, rounded down to the penny, is lifted to the floor
+if it would fall under it, and always auto-decline < auto-accept < price. If the floor leaves no room under the new
+price, the price isn't proposed or approved. The price label says the thresholds move with it.
+
+A price eBay refused can be filed again from its Inbox to-do (**Try again**, `retryFailed()` in `src/proposals.ts`;
+price only, floor checked again), and a refused proposal doesn't count as the listing's ladder step
+(`src/ladder.ts`), so the next night can suggest it again.
+
+## Nightly price review
+
+`reviewPrices()` re-prices up to 5 listings a night, least recently checked first, and files a price proposal
+through `propose_price_change` (`src/tools.ts`), which refuses any price that isn't one of the engine's options
+from a check in the last 3 days. The skip rules and thresholds are in
+[selling-system.md](selling-system.md#price-changes). A listing is due when its last check is older than
+`REPRICE_AFTER_MS` (6 days less 6 hours, so a check made at about this time 6 nights ago is due), whenever its
+sales-ladder step tonight is the price, or when new sold comparables arrived since its last check (the `new_comps`
+trigger, `src/triggers.ts`: its search's cached sales were fetched after the check and include sales dated after any
+it saw). Those come first in the night's five. The trigger reads the cache only, so finding it uses no sold-data
+search; a check older than 6 days no longer decides whether the price can move once new comparables are in. With
+`all` (the first-day audit), every listing is priced.
+
+## Bundles
+
+**Pricing a bundle.** A listing with several items ("keyboard + remote + manual") is priced as the **sum of its components**, each found and matched separately. That's adjusted by:
 - **Bundle effect:** only when real sales of the same bundle exist, comparing those against the sum of the parts. Otherwise there's no adjustment, and the label says it's the sum of parts.
 - **Postage:** one parcel instead of several.
 
 The proposal shows each component's price.
 
-**The Bundle assistant** (K, 2026-11-24, `src/bundles.ts`, the Bundles page). It replaces the old "sell together" advice, which compared made-up waiting costs and once paired unrelated items. eBay's Bundle discounts do what K wants: the listings stay separate and a buyer who picks 2, 3 or 4+ gets a percentage off. They are one setting for the whole shop, with a list of excluded listings, and no API for them was found, so the assistant works it out and K sets it on eBay.
-- **Groups:** Claude about weekly (its verdict, and its own words, must say the items are related: checked in code), plain rules every night, and K's own. A dismissed group stays dismissed for a year. Spares or repair, sold out, and collection-only mixed with posted are left out.
-- **Percentages:** multiples of 5, usually 5, 10 and 15 (10, 15 and 20 for slow or cheap groups), never falling as more are bought. Every item at every tier must leave K at or above the floor after eBay's buyer fee (`src/buyerfee.ts`), and stay at a sensible price (15% under the engine's quicker price, or 20% under today's when it isn't sure). The page shows each tier in pounds. Waiting time plays no part.
-- **Rotation:** one group active, all other listings excluded. A swap is considered after 14 days, only for a clearly better group (a quarter better; more if the active one brought orders of several items; less after 28 days with none), or at once when fewer than two listings are left. New listings join eBay's discount by themselves, so the nightly asks K to exclude them.
-- **To-do:** the nightly files at most one, with the steps and what to exclude. "I've done this" (or Done in the Inbox) records it as running; "Not now" waits two weeks.
+**The Bundle assistant** (`src/bundles.ts`, the Bundles page). eBay's Bundle discounts do what the owner wants: the listings stay separate and a buyer who picks 2, 3 or 4+ gets a percentage off. They are one setting for the whole shop, with a list of excluded listings, and no API for them was found, so the assistant works it out and the owner sets it on eBay.
+- **Groups:** Claude about weekly (its verdict, and its own words, must say the items are related: checked in code), plain rules every night, and the owner's own. A dismissed group stays dismissed for a year. Spares or repair, sold out, and collection-only mixed with posted are left out. A group worth under £20 in all is shown but never suggested: the discount would be pennies, and pairing a £12 item with a £2 one mostly takes money off the dearer item.
+- **Percentages:** multiples of 5, usually 5, 10 and 15 (10, 15 and 20 for slow or cheap groups), never falling as more are bought. Every item at every tier must leave the owner at or above the floor after eBay's buyer fee (`src/buyerfee.ts`), and stay at a sensible price (15% under the engine's quicker price, or 20% under today's when it isn't sure). The page shows each tier in pounds. Waiting time plays no part.
+- **Rotation:** one group active, all other listings excluded. A swap is considered after 14 days, only for a clearly better group (a quarter better; half as much again if the active one brought orders of several items), or at once when the active group can no longer run: fewer than two listings left, no room for a discount, or the discounted listings worth under £20 together (then a swap to the best other group, or a suggestion to turn bundle discounts off; the owner confirms either). The page shows only the rows of what's set on eBay that a buyer can still reach, and lists any other row apart.
+- **Retiring a group that isn't working:** after 28 days active with no order of several of its items, the nightly suggests swapping to the best other group (whatever its score), or turning bundle discounts off when none is ready. The owner confirms, or "Not now" holds it two weeks. Listings of the group that sold or ended leave the stored group quietly, with no to-do; their orders still count for the group.
+- **To-do:** the nightly files at most one. It links straight to eBay's Bundle discounts page (`https://www.ebay.co.uk/sh/mktv2/promotionmanager/bundlediscount`, the link on eBay UK's help page for sellers) and, once the app knows what's on eBay's exclude list (from the last "I've done this"), names only the listings to select or unselect there, not the whole list. "I've done this" (or Done in the Inbox) records it as running; "Not now" waits two weeks.
+- **New listings:** eBay puts them in the discount by default. When a new listing is approved and goes live while a group runs, an Inbox to-do asks at once whether to exclude it (Done: excluded on eBay; Dismiss: it stays in and joins the group). The nightly leaves it to that question for a week.
+- **Checked against orders:** eBay's order lines say what was discounted (`discountedLineItemCost`, else `appliedPromotions`; stored on each order item as `discount`). An order of several of the group's items with a discount on them marks the group "confirmed on eBay". If such orders come with no discount after "I've done this" (allowing eBay's day to apply it, and none discounted since), a to-do says the setting looks off, with the link. Orders read before the discount was stored count neither way.
 - **Splitting:** a bundle whose parts come to clearly more on their own is listed on the Bundles page.
-
-**Waits** past 365 days are stored as none (`reliableDays`): the sale model has too little demand to go on. Then a Best Offer under the asking price is never suggested for acceptance (the full asking price always is), and promotion is "can't be judged".
 
 ## Data
 
-| Table | Holds |
-| --- | --- |
-| `item_identity` | Claude's identification of each listing (product, components, searches), cached until the listing changes |
-| `market_sales` | Pooled, matched sold records per product, with source, date, price, postage, condition and Best Offer flag |
-| `market_snapshots` | Daily active supply per product (ladder, count, live sales) |
-| `price_decisions` | Every decision: inputs, regime, strategy, price, predicted days and profit |
-| `pricing_params` | Learned `τ` and `α` per category group, versioned, with the data count behind them |
-| `bundle_assistant` (kv) | Groups, what's running, dismissals and past groups. Old `bundle_advice` rows are history only |
-
-## What K sees on a price label
-
-- **The decision:** for example, "Compete: £34.50 (buyer pays £38.84 with postage)", "Hold at £42", or "Ask: which model is it?".
-- **Why:** the regime in one sentence, with the clearing price, the long-run price, the weeks of supply and the trend.
-- **Options:** three prices, each with expected days to sell and what K keeps.
-- **Evidence:** links to the matched sales and current listings.
-- **Confidence:** how many true matches there are, how well the sources agree, and the model's track record in this category.
-
-## Revision 2 (2026-11-03): after K's first test, and further research
-
-**What the first test showed:**
-- Where the engine priced, it was close: 5.8% off on the 3D glasses and 16.8% on the sensor bin.
-- But it refused to price whenever fewer than 3 exact matches existed.
-- Claude guessed "new" for items whose title didn't say.
-- A generic part ("Samsung TV remote") couldn't be found.
-- A sale from May 2025 had almost no provider data before it.
-
-**What real valuation and marketplace systems do, and what changed:**
-
-| Practice | Source | Change |
+| Container | Document type | Holds |
 | --- | --- | --- |
-| Product matching on images and text together beats either alone; large catalogues resolve products with multimodal models | [Zalando](https://arxiv.org/pdf/2403.11593), [Shopify](https://ecommercefastlane.com/?p=177232), [vision-based second-hand pricing](https://arxiv.org/pdf/2012.06009) | Identification reads the title, item specifics, the full description and up to 3 listing photos. It records key facts with their source, and the condition is "unknown" unless a source says. About 0.05p a listing on Haiku. |
-| Valuers pick comparable sales and **adjust the comparable, not the subject**; automated valuation blends comparables with a market index | [AVM methods](https://batchdata.io/blog/cma-vs-automated-valuation-models), [Realist AVM](https://support.mlsnow.com/hc/en-us/articles/7045096814363-Realist-Automated-Value-Model-AVM) | Claude grades each sale as **exact** or **close**. A close one gets a value factor (a pair vs one item, a 50L vs a 45L, new vs used). It is adjusted to K's item and counts 0.35 of an exact one. Depreciation is the market index. |
-| With little data, borrow strength from related data (partial pooling, shrinkage); small samples are pulled toward a wider prior | [Empirical Bayes shrinkage](https://metricgate.com/docs/empirical-bayes-shrinkage/) | A thin market is priced from its few exact sales, pooled with the adjusted close ones and older sales brought to today's value. Confidence reflects the effective number of sales and the price spread. The engine asks K only when there is no evidence at all. |
-| Airbnb's Smart Pricing estimates booking probability at each price, then sets prices within a band learned from outcomes | [Ye et al., KDD 2018](https://blog.acolyer.org/2018//03/customized-regression-model-for-airbnb-dynamic-pricing/) | Already the shape of the sale model and options: the chance of selling at each price, then a recommended price with quicker and higher options |
-| On eBay Best Offer, round asking prices draw offers 6–11 days sooner but sell 5–8% lower; precise prices signal a patient seller | [Backus, Blake & Tadelis](https://faculty.haas.berkeley.edu/stadelis/round.pdf) | The ending follows the strategy. Hold uses a precise price (£41.85). Clear uses a round one (£37, or £60 above £50). Compete keeps .99/.49. |
-| Overpricing lengthens time on market and doesn't pay; listings left too long are stigmatised | [Anglin, Rutherford & Springer](https://econpapers.repec.org/RePEc:kap:jrefec:v:26:y:2003:i:1:p:95-111), [Singapore condos](https://www.prres.org/volume10-2004/the-impact-of-pricing-on-time-on-market-in-high-rise-multiple-unit-residential-developments) | Holding costs double after a listing's 60th day, and the engine never advises holding beyond 120 days |
-| Buyers on eBay search on price, and ranking rewards listings that sell | [Dinerstein et al., AER 2018](https://nber.org/papers/w20415), [eBay Best Match](https://www.ebay.co.uk/help/selling/listings/listing-tips/optimising-listings-best-match?id=4166) | Supports compete pricing at the cheaper end of current sales, and the staleness cost |
-| Mercari prices from similar items' sales, with the lowest observed sale as a guard | [Mercari](https://medium.com/mercari-engineering/price-guidance-system-74358bd96081) | The "value floor" (lower quartile of long-run sales) plays that role |
+| `cache` | `identity` | Claude's identification of each listing, keyed by its inputs |
+| `cache` | `match_grades` | Claude's exact and close grades for a set of titles, kept 30 days |
+| `cache`, `kv` | `solddata`, `solddata_usage` | Sold-data search results (30 days) and each provider's monthly usage |
+| `pricing` | `decision`, `decision_latest` | Every decision: strategy, price, total, market price, predicted days and the full result (for the label, learning and Power BI) |
+| `pricing` | `params` | Learned `τ` and `α` per category group, with the number of outcomes behind them |
+| `market` | `market_bucket` | Daily matched active listings per search (at most one snapshot a day per search), kept 180 days |
+| `kv` | `bundle_assistant` | Bundle groups, what's running, dismissals and history |
 
-**Considered and not adopted, for now:**
-- **Thompson sampling** ([Ferreira, Simchi-Levi & Wang](https://dspace.mit.edu/handle/1721.1/125757)) learns demand by experimenting with prices. K sells about one item a month, so experimenting on K's own listings would cost more than it teaches. Watching competitors' listings sell or sit (step 7) gives the same learning without the cost.
-- **A hedonic regression across all products** needs thousands of sales per category. Per-item comparables with adjustments are traceable and work with a handful.
+## Research behind the design
 
-**The comparison test** now prefers K's sales from the last 11 months, which the providers' data covers. Older sales are marked as such. Where eBay still has a sold listing, Claude reads its description and photos too.
+| Finding | Source | How the engine uses it |
+| --- | --- | --- |
+| Sell-through matters more than matching the going price; a crowded market is saturated whatever the price | [SellerSupport](https://www.sellersupport.io/blog/ebay-pricing-strategy), [Privy](https://getprivy.co.uk/articles/ebay-pricing-strategy) | Weeks of supply is a core input |
+| Cheaper comparable listings sell first | [Privy](https://getprivy.co.uk/articles/ebay-pricing-strategy) | Price just under the cheapest realistic listing |
+| On eBay, sale probability depends on price relative to the item's value | [Einav et al.](https://pages.stern.nyu.edu/~tkuchler/PDF/EinavKuchlerLevinSundaresan_AEJMicro.pdf), [Levin et al.](https://web.stanford.edu/~jdlevin/Papers/AFP.pdf) | The sale model uses price relative to market value |
+| The price worth holding out for rises with buyer arrivals and falls with the cost of waiting | [Optimal stopping](https://arxiv.org/pdf/2609.23845), [IJPR 2025](https://www.tandfonline.com/doi/full/10.1080/00207543.2025.2461133?af=R) | Hold or sell is expected value with a holding cost and impatience |
+| Used goods depreciate steadily; a dip is only temporary once trend and season are removed | [Swappa](https://swappa.com/blog/best-time-to-sell-electronics/), [regime models](https://arxiv.org/pdf/1909.05761) | Regime detection; hold only when history shows recovery |
+| Valuers adjust the comparable, not the subject, and pool thin data toward a wider prior | [AVM methods](https://batchdata.io/blog/cma-vs-automated-valuation-models), [Empirical Bayes shrinkage](https://metricgate.com/docs/empirical-bayes-shrinkage/) | Close matches adjusted by a factor and down-weighted; learned parameters shrunk |
+| Airbnb's Smart Pricing models booking probability at each price, then recommends within a band | [Ye et al., KDD 2018](https://blog.acolyer.org/2018//03/customized-regression-model-for-airbnb-dynamic-pricing/) | Sale probability per price, with quicker and higher options |
+| Round asking prices draw offers sooner but sell 5–8% lower; precise prices signal a patient seller | [Backus, Blake & Tadelis](https://faculty.haas.berkeley.edu/stadelis/round.pdf) | Price endings follow the strategy |
+| Overpricing lengthens time on market; stale listings are stigmatised | [Anglin, Rutherford & Springer](https://econpapers.repec.org/RePEc:kap:jrefec:v:26:y:2003:i:1:p:95-111) | Holding cost doubles after 60 days listed; never hold beyond 120 days |
+| Mercari guards its price guidance with the lowest observed sale | [Mercari](https://medium.com/mercari-engineering/price-guidance-system-74358bd96081) | Never below the lowest same-condition sale |
 
-## Offers, audits and the nightly check (2026-11-03)
+Considered and not adopted: **Thompson sampling** (experimenting on a shop that sells a few items a month costs more
+than it teaches; watching competitors' listings sell or sit gives the same learning for free) and a **hedonic
+regression** across products (needs thousands of sales per category).
 
-Every price decision now goes through the engine, enforced in code.
+## Tests
 
-**Best Offers** (`src/pricing/offers.ts`, from the 15-minute inbox poll). The engine works out K's **reservation value**: what carrying on is worth now, meaning listing at its recommended price and waiting the expected time for a buyer, less the holding cost and impatience. It never goes below K's floor or the item's long-run value floor. Then:
-- **Accept** when the offer is at least the reservation value.
-- **Counter** when it's below. The counter is at the reservation value, or halfway to the asking price if that's higher, never above the asking price, and with a precise ending (a precise counter signals a firm seller).
-- **Decline** an offer under half the reservation value. K can still counter from the Inbox.
-
-The engine's last check is used if it's under 3 days old, otherwise a fresh one runs. Claude only writes the short message to the buyer, which matches the decided answer. The simple old guide (accept within 5%, otherwise meet halfway) is used only when the engine has no market for the item, and the label says so. K approves every response.
-
-**Audits and nightly triage.** `propose_price_change` refuses any price that isn't one of the engine's three options (within 1%) from a check in the last 3 days. It also refuses when the engine is asking K a question instead. The engine's strategy and reasoning are attached to the proposal.
-
-**Nightly price review** (`src/pricing/review.ts`). Each night the engine re-prices up to 5 listings, the least recently checked first. It skips any listing with a pending proposal or a price change in the last 7 days. It files a proposal where the change is at least 5% and its confidence is at least 30%. This keeps the sold-data searches well inside the monthly caps.
-
-## Revision 3 (2026-11-05): after K's first nightly on Azure
-
-From K's review of the first real labels:
-
-- **Postage above the typical.** K sets postage on the high side for big items, offers collection, and refunds overpaid postage. When K's postage is above the market's typical postage, the engine prices as if the typical postage were charged (`pricingPostage`), and the label says so. Before, the Dyson's £18 postage (typical £6.38) pushed its target down to £13.99.
-- **One known, simple fault.** Identification now reads `fault` for spares or repair items: `minor` (one named fault with a simple fix, the rest stated working), `major` or `unknown` (`IDENTITY_VERSION` 4). A minor-fault item competes from the middle of spares sales to halfway to the upper quartile, not the cheaper half: it's better than the typical spares listing, whose faults are unknown. With the Dyson's market (middle £33, upper quartile £39.70 in totals) that's about £29.99 plus postage. K's own sale of the same model with the same fault (2026-05-11, £18.60 in total) suggests posted sales may still go lower; the adjustment is kept modest for that reason.
-- **No comparable sales: K's price.** The engine asks "which model?" only when it can't tell what the item is (`reason: "unidentified"`). When it knows but nothing comparable has sold (`reason: "no_sales"`), the Inbox asks K for a price. The answer becomes the listing's own price (`own_price` in item settings, strategy `own`): recorded as the engine's decision, never re-proposed or moved, and cleared from the facts box on Listings. If the listing isn't at it, the usual price proposal (floor, step and engine checks) files a label. An own-priced listing isn't forgotten (K's request): about once a week, during the nightly review, the engine looks again for a market (`priceOwned`), and as soon as sales of the item or something close appear it lifts K's price, pushes "A market for your item appeared" and prices it again, so the review proposes its price the same night. After 30 days unsold the Inbox asks K to review the price ("Review your price: no sale in N days", with watchers and views); an answer sets a new own price with a label, and a dismissal brings it back after the next 30 days.
-- **Readable waits.** Estimates over a year are shown as "no reliable estimate" (`daysText`), and the weighted count of competing listings is rounded (`listed`).
-- **No repeats while changes are off.** An approved dry run doesn't change eBay, so the nightly would propose the same change again, or undo it (a triage edit put back specifics a review had removed). Triage no longer proposes a listing edit or a price change for a listing that had one in the last 7 days (waiting, approved, agreed as a dry run, or applied), and the nightly price review holds a listing with a price change agreed in the last 7 days.
-
-## Revision 4 (2026-11-06): K's seller rule
-
-K's first real item (an opened, never-used Silvercrest air fryer) showed the engine didn't price like a seller. Two new sales at £28.12 and £37.73 and one used sale at £12.79 came out at £10.99 to £21.99. Three causes, all in the code:
-
-- Live listings never set the price: `decide()` used them only as a count in the sale-rate model, never the cheapest one, and had no notion of an overpriced listing. So even on the real account it wouldn't have aimed under the cheapest competitor.
-- Close and different-condition matches always counted (at 0.35), so a used sale weighed on an unused item's price.
-- A trend was fitted through as few as 3 sales, and the most recent (the used one) dominated.
-
-K's rule, now `sellerTarget()` in `model.ts`, used for an ordinary sale (not a falling market, a temporary dip worth holding through, or spares with one known fault, which keep their rules):
-
-1. **What buyers pay** comes from same-condition sales (exact matches) only, when there are any. Under 6 such sales, the value is their middle and the range is lowest to dearest; from 6, the recent median and quartiles. No trend through fewer than 6.
-2. **Overpriced listings are ignored**: same-condition listings above 1.3 times the value, or 15% above the dearest sale. Nobody buys at £55 what sells at £28 to £37.
-3. **With realistic competition**: just under the cheapest (by the larger of 50p and 1.5%, at the nearest .49/.99 ending at least 25p under it), even above past sales.
-4. **Never below the lowest same-condition sale** (the lower quartile with many) to chase a cheap listing: then it holds there and says why.
-5. **No realistic competition**: priced at what buyers pay.
-6. **No sales but same-condition listings**: just under the cheapest realistic one, low confidence.
-
-The air fryer now prices at £32.49 (the middle of the two new sales), with the used sale set aside and the label saying so. Tests: `test/pricing-seller.test.ts`, one per case above, on the air fryer's numbers.
-
-The nightly price review applies the same rule to live listings every night: as competitors list, sell or change price, the target moves (within the 10% step and the 7-day rule), and the sale model keeps learning how fast K's items sell at each price.
-
-## Revision 5 (2026-11-15): the price, its options and its reason agree; a person can overrule it
-
-Two price screens showed cards that disagreed with their text, one with "Sells sooner" as the dearest card.
-
-- **One floor.** The cheaper option was held up to the market's value floor while the recommended price ignored it. Under the seller's rule the floor is now K's floor and the rule's own (the lowest sale, or the cheaper end of many); the options always ascend, and a cheaper option that can't go below the floor isn't shown.
-- **The reason is written last**, for the price actually chosen, so a figure in the text is the figure on the card. Prices in the text are item prices (each comparable's total less the postage the item is priced with): the buyer pays postage on top, and it's set on the next step.
-- **Holding at the lowest sale** takes the nearest .49 or .99 ending (`endNear`), not the next .99 up.
-- **Nothing in the same condition** (a used item where only new ones sell or are listed): close and different-condition comparables stand in, each adjusted to K's item. Claude's adjustment for new against used runs from about 0.5 (heavy wear, damage, parts missing) to 0.9 (barely used), by the item's known facts. The reason says the prices were adjusted, and the confidence is lowered.
-- **The evidence is shown** (`EvidenceSummary`): live listings and sales, in the same condition and in others, with how many, the cheapest, the middle and the dearest, and what other-condition ones are worth as K's item. Whoever lists the item can then set their own price on the price step (`adjusted`); it still needs approval like any listing.
-- **Days to sell is no longer shown.** It came from the sale model, whose learned settings had drifted until price barely changed the estimate. Each price now says where it sits: cheaper than how many of the live listings, and how many sales went for that price or more. The model still ranks Best Offers and promotion internally; its learning from "a listing gone from the search results was sold" needs a review against production data.
+`test/pricing-model.test.ts`, `test/pricing-engine.test.ts`, `test/pricing-seller.test.ts` (one test per case of the
+seller rule), `test/pricing-consistency.test.ts` (price, options and reason agree), `test/pricing-offers.test.ts`,
+`test/offer-thresholds.test.ts`,
+`test/pricing-fixes.test.ts`, `test/offers.test.ts`, `test/ladder.test.ts`, `test/promotion.test.ts`,
+`test/watchers.test.ts`, `test/bundle-assistant.test.ts`.

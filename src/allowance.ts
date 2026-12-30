@@ -8,7 +8,7 @@ import type { TodoInput } from "./store/todos";
 // What's left of each paid allowance the app uses: Claude credit (and today's budget) and the sold-data
 // providers' monthly searches. Shown in Settings; when one runs low or out, an Inbox to-do and a notification.
 //
-// Anthropic doesn't report a prepaid balance through an API key, so K enters the balance shown in the Claude
+// Anthropic doesn't report a prepaid balance through an API key, so the owner enters the balance shown in the Claude
 // Console, and what's left is that figure less what the app has logged since. It's an estimate: spend from
 // anywhere else on the same key isn't seen.
 
@@ -17,7 +17,7 @@ export const LOW_SHARE = 0.2;
 /** Claude credit counts as low at or below this many dollars, whatever the share. */
 export const CLAUDE_LOW_USD = 2;
 /**
- * Sold data (K, 2026-11-07): alert only when the first key is used up and the second is below this share
+ * Sold data: alert only when the first key is used up and the second is below this share
  * (with one key, when it is below this share).
  */
 export const KEY_LOW_SHARE = 0.1;
@@ -53,7 +53,7 @@ export async function getClaudeCredit(env: Env): Promise<{ usd: number; at: numb
   return env.store.kv.getJson<{ usd: number; at: number }>(CREDIT_KEY).catch(swallow(env, "allowance.credit_unread"));
 }
 
-/** K's entry from the Claude Console's balance (owner only, from Settings). null clears it. */
+/** The owner's entry from the Claude Console's balance (owner only, from Settings). null clears it. */
 export async function setClaudeCredit(env: Env, usd: number | null, now = Date.now()) {
   if (usd == null) return env.store.kv.set(CREDIT_KEY, "null");
   if (!Number.isFinite(usd) || usd < 0 || usd > 100_000) throw new Error("Enter the balance in dollars, like 12.50.");

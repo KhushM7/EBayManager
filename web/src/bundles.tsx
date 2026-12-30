@@ -4,17 +4,19 @@ import { ago, money } from "./format";
 import { Icons } from "./ui";
 
 // The Bundle assistant (src/bundles.ts): which related listings to put in eBay's bundle discounts, at what
-// percentages, and how to set it on eBay. eBay has no way for an app to do it, so nothing here changes eBay.
+// percentages, and how to set it on eBay: a link straight to eBay's page, and only the listings to tick or untick.
+// eBay has no way for an app to do it, so nothing here changes eBay.
 
 interface Part { itemId: string; title: string; price: number }
 interface Tier { count: number; percent: number }
 interface Example { count: number; percent: number; low: Sum; high: Sum | null }
-interface Sum { titles: string[]; full: number; pays: number; saves: number; youGet: number }
-interface Group { id: string; name: string; source: "claude" | "rules" | "k"; reason: string; itemIds: string[]; items: Part[]; leftOut: { itemId: string; title: string; why: string }[]; tiers: Tier[]; examples: Example[]; valid: boolean }
+interface Sum { titles: string[]; full: number; pays: number; saves: number; listed: number; youGet: number }
+interface Group { id: string; name: string; source: "claude" | "rules" | "k"; reason: string; itemIds: string[]; items: Part[]; leftOut: { itemId: string; title: string; why: string }[]; tiers: Tier[]; examples: Example[]; valid: boolean; problem: string | null }
 interface View {
   listings: (Part & { unfit: string | null })[];
-  active: { groupId: string; name: string; since: number; days: number; by: string; tiers: Tier[]; orders: number; items: Part[]; sold: number; examples: Example[]; minDays: number } | null;
-  suggestion: { key: string; action: string; groupId: string; title: string; why: string; itemIds: string[]; exclude: string[]; tiers: Tier[]; guide: { where: string; steps: string[] }[]; examples: Example[] } | null;
+  active: { groupId: string; name: string; since: number; days: number; by: string; tiers: Tier[]; unreachable: Tier[]; orders: number; items: Part[]; sold: number; examples: Example[]; minDays: number; confirmedAt: number | null; reviewDays: number } | null;
+  suggestion: { key: string; action: string; groupId: string; title: string; why: string; itemIds: string[]; exclude: string[]; delta: { exclude: string[]; include: string[] } | null; tiers: Tier[]; guide: { where: string; steps: string[] }[]; examples: Example[] } | null;
+  link: string;
   groups: Group[];
   history: { name: string; itemIds: string[]; tiers: Tier[]; from: number; to: number; orders: number }[];
   splits: { itemId: string; title: string; price: number; total: number; parts: { name: string; price: number }[] }[];
@@ -24,12 +26,12 @@ const tierText = (t: Tier[]) => (t.length ? t.map((x) => `Buy ${x.count === 4 ? 
 
 function Examples({ rows }: { rows: Example[] }) {
   if (!rows.length) return null;
-  const line = (s: Sum) => `${money(s.full)} becomes ${money(s.pays)}, saving ${money(s.saves)}; you get about ${money(s.youGet)}`;
+  const line = (s: Sum) => `the buyer pays ${money(s.pays)} instead of ${money(s.full)} (with eBay's buyer fee, before postage), saving ${money(s.saves)}; you get ${money(s.youGet)} instead of ${money(s.listed)}`;
   return (
     <ul class="mt-2 grid gap-1 text-sm text-muted">
       {rows.map((e) => (
         <li key={e.count}>
-          <span class="font-semibold text-ink">Any {e.count === 4 ? "4 or more" : e.count}</span>: {e.high ? `cheapest ${line(e.low)}. Dearest ${line(e.high)}.` : `${line(e.low)}.`}
+          <span class="font-semibold text-ink">Any {e.count === 4 ? "4 or more" : e.count}</span>: {e.high ? `the cheapest, ${line(e.low)}. The dearest, ${line(e.high)}.` : `${line(e.low)}.`}
         </li>
       ))}
     </ul>
@@ -110,6 +112,7 @@ export function Bundles({ me, onSignedOut, onChanged }: { me: Me; onSignedOut: (
   if (!v) return <div class="max-w-3xl"><div class="page-head"><div><h1>Bundles</h1><p>{error ?? "Checking…"}</p></div></div></div>;
 
   const x = v.suggestion;
+  const title = (id: string) => v.listings.find((l) => l.itemId === id)?.title ?? id;
   const tick = (id: string) => setTicked((s) => (s.has(id) ? new Set([...s].filter((y) => y !== id)) : new Set([...s, id])));
   return (
     <div class="grid max-w-3xl gap-5">
@@ -127,10 +130,12 @@ export function Bundles({ me, onSignedOut, onChanged }: { me: Me; onSignedOut: (
           <>
             <h2 class="text-lg font-semibold">{v.active.name}</h2>
             <p class="text-sm text-muted">
-              {v.active.days} {v.active.days === 1 ? "day" : "days"} active, set by {v.active.by}. {v.active.orders} {v.active.orders === 1 ? "order" : "orders"} of several items so far{v.active.sold ? `, ${v.active.sold} listings sold or ended` : ""}.
+              {v.active.days} {v.active.days === 1 ? "day" : "days"} active, set by {v.active.by}. {v.active.orders} {v.active.orders === 1 ? "order" : "orders"} of several items so far{v.active.sold ? `, ${v.active.sold} ${v.active.sold === 1 ? "listing" : "listings"} sold or ended` : ""}.
               {v.active.days < v.active.minDays ? ` A swap is considered after ${v.active.minDays} days.` : ""}
             </p>
+            <p class="text-sm text-muted">{v.active.confirmedAt ? `Confirmed on eBay: an order ${ago(v.active.confirmedAt)} had the discount.` : "Not yet confirmed by an order: the first order of several of these listings will show whether eBay applied the discount."}</p>
             <p class="mt-2 font-semibold">{tierText(v.active.tiers)}</p>
+            {v.active.unreachable.length > 0 && <p class="text-sm text-muted">Also set on eBay, but out of reach with {v.active.items.length} {v.active.items.length === 1 ? "listing" : "listings"} left: {tierText(v.active.unreachable)}.</p>}
             <ul class="mt-2 grid gap-1 text-sm">{v.active.items.map((i) => <li key={i.itemId}>{i.title} <span class="text-muted">{money(i.price)}</span></li>)}</ul>
             <Examples rows={v.active.examples} />
           </>
@@ -153,7 +158,22 @@ export function Bundles({ me, onSignedOut, onChanged }: { me: Me; onSignedOut: (
             </div>
             <ol class="mt-3 grid list-decimal gap-2 pl-5 text-sm">{(x.guide[where] ?? x.guide[0]).steps.map((s) => <li key={s}>{s}</li>)}</ol>
           </div>
-          {x.action !== "off" && (
+          <a class="btn btn-secondary w-fit" href={v.link} target="_blank" rel="noopener noreferrer">Open eBay's Bundle discounts page <Icons.arrowRight size={16} /></a>
+          {x.action !== "off" && x.delta && (
+            <div class="grid gap-2">
+              <p class="font-semibold">Change on eBay's exclude list</p>
+              {!x.delta.exclude.length && !x.delta.include.length && <p class="text-sm text-muted">Nothing: leave "Exclude listings" as it is.</p>}
+              {[...x.delta.exclude.map((id) => [id, true] as const), ...x.delta.include.map((id) => [id, false] as const)].map(([id, out]) => (
+                <label key={id} class="flex items-start gap-3 text-sm">
+                  <input type="checkbox" checked={ticked.has(id)} onChange={() => tick(id)} aria-label={`${title(id)} changed on eBay`} />
+                  <span class={`state ${out ? "state-off" : "state-applied"}`}>{out ? "Select" : "Unselect"}</span>
+                  <span>{title(id)}</span>
+                </label>
+              ))}
+              <p class="text-sm text-muted">Leave every other listing as it is. The ticks are only to keep your place.</p>
+            </div>
+          )}
+          {x.action !== "off" && !x.delta && (
             <div class="grid gap-2">
               <p class="font-semibold">Exclude and include on eBay</p>
               {v.listings.map((l) => {
@@ -197,7 +217,8 @@ export function Bundles({ me, onSignedOut, onChanged }: { me: Me; onSignedOut: (
                 {g.items.map((i) => <li key={i.itemId}>{i.title} <span class="text-muted">{money(i.price)}</span></li>)}
                 {g.leftOut.map((i) => <li key={i.itemId} class="text-muted">{i.title}: left out, {i.why}</li>)}
               </ul>
-              <p class="mt-2 text-sm font-semibold">{g.valid ? tierText(g.tiers) : "Can't run at the moment: it needs two listings with room for a discount."}</p>
+              <p class="mt-2 text-sm font-semibold">{g.valid ? tierText(g.tiers) : `Can't run at the moment: it ${g.problem ?? "needs two listings with room for a discount"}.`}</p>
+              {g.valid && g.id === v.active?.groupId && tierText(g.tiers) !== tierText(v.active.tiers) && <p class="text-sm text-muted">Running on eBay: {tierText(v.active.tiers)}. The line above is what the assistant would pick today; it only asks you to change eBay when a percentage is no longer safe.</p>}
               {owner && (
                 <div class="mt-3 flex flex-wrap gap-4">
                   {g.valid && g.id !== v.active?.groupId && <button class="btn-link" disabled={busy} onClick={() => call(`/bundles/groups/${g.id}/choose`, {})}>Use this group next</button>}

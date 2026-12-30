@@ -1,7 +1,7 @@
 import { hashId, type DocStore } from "./doc";
 import { EVENT, eventOp, seenDoc, type EventName, type ReasonCode, type SuggestionEvent } from "./events";
 
-// Inbox to-dos (src/todos.ts): what needs K that isn't an eBay change. Answer a question, let Claude draft,
+// Inbox to-dos (src/todos.ts): what needs the owner that isn't an eBay change. Answer a question, let Claude draft,
 // or do something by hand. They never touch eBay; a Claude draft files ordinary proposals.
 //
 // Kept in the pricing container under their own partition, as the bundle advice is, so no new container
@@ -23,7 +23,7 @@ export interface TodoInput {
   subject?: string | null;
   title: string;
   detail: string;
-  /** For an answer: what to ask K. */
+  /** For an answer: what to ask the owner. */
   question?: string | null;
   /** What makes it the same problem. A dismissed or done to-do comes back only when this changes. */
   fingerprint: string;
@@ -61,7 +61,7 @@ export interface TodoScope {
   resolvedReason?: (t: TodoRow) => ReasonCode;
 }
 
-/** Runs whose to-dos hold only the app's and K's words, so History may keep them. Any other keeps ids and codes. */
+/** Runs whose to-dos hold only the app's and the owner's words, so History may keep them. Any other keeps ids and codes. */
 const KEEPS_WORDS = ["audit", "nightly", "listing", "services", "allowance", "monitor", "bundles", "bundle"];
 
 const strip = ({ pk, type, _etag, ttl, _rid, _self, _attachments, _ts, ...r }: any) => r as TodoRow;

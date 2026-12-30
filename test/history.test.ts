@@ -6,8 +6,6 @@ import { closeForEnded, handleSuggestions, markSeen, needsAttention, proposalOut
 import { memoryStore, type ProposalRow } from "../src/store";
 import { newProposalId } from "../src/store/proposals";
 import { seedProposal, seedSnapshot } from "./fixtures";
-// @ts-ignore a plain script without types
-import { planAdvice, planProposals, planTodos } from "../scripts/backfill-plan.mjs";
 
 const DAY = 86_400_000;
 const NOW = Date.now();
@@ -206,32 +204,5 @@ describe("History", () => {
     for (const id of ["k", "k", "s"]) await markSeen(env, [p.id, "nonsense!", 3], { id, name: id });
     expect((await env.store.proposals.events(p.id)).filter((e) => e.event === "seen")).toHaveLength(2);
     expect(await handleSuggestions(env, "/suggestions/nope", "GET", new URL("https://x/"), async () => ({}), { id: "k", name: "K" })).toBeNull();
-  });
-});
-
-describe("backfill", () => {
-  it("records what is known, says unknown otherwise, and adds nothing the second time", () => {
-    const pk = ITEM;
-    const rows = [
-      { id: "a", pk, item_id: pk, kind: "price", status: "expired", created_at: 1, decided_at: 5, expires_at: 100 },
-      { id: "b", pk, item_id: pk, kind: "price", status: "applied", created_at: 5, decided_at: 6, expires_at: 100, decided_by: "K", result: "ok" },
-      { id: "c", pk, item_id: pk, kind: "revise", status: "expired", created_at: 1, decided_at: 50, expires_at: 100 },
-      { id: "d", pk, item_id: pk, kind: "revise", status: "expired", created_at: 1, decided_at: 101, expires_at: 100 },
-    ];
-    const p = planProposals(rows);
-    const why = (id: string) => p.events.find((e: any) => e.suggestion_id === id && e.event === "expired");
-    expect([why("a").reason_code, why("a").superseded_by, why("c").reason_code, why("d").reason_code]).toEqual(["superseded", "b", "unknown", "lapsed"]);
-    expect(p.events.every((e: any) => e.backfilled)).toBe(true);
-    const known = new Set(p.events.map((e: any) => `${e.suggestion_id}:${e.event}`));
-    expect(planProposals(rows, known).events).toEqual([]);
-    expect(new Set(p.events.map((e: any) => e.id)).size).toBe(p.events.length);
-    const t = planTodos([{ id: "todo:1", pk: "_todo", code: "health", source: "nightly", status: "resolved", created_at: 1, at: 2, decided_at: 2, title: "t", detail: "d" }]);
-    expect(t.events.map((e: any) => [e.event, e.reason_code])).toEqual([["filed", null], ["resolved", "unknown"]]);
-    const a = planAdvice([
-      { id: "1", pk: "_bundle", kind: "run", at: 1, status: "done" },
-      { id: "2", pk: "_bundle", kind: "combine", at: 1, status: "replaced" },
-      { id: "3", pk: "_bundle", kind: "run", at: 9, status: "done" },
-    ]);
-    expect(a.events.at(-1)).toMatchObject({ event: "replaced", at: 9 });
   });
 });

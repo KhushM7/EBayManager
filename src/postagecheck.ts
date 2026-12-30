@@ -444,7 +444,7 @@ export function recheckNote(c: Checked | undefined): { fixed: boolean; note: str
     case "too_small":
       return { fixed: false, note: `Still too small: eBay shows ${tierName(c.listedTier!)}, and the item needs ${tierName(c.needed!)} (${c.neededFrom}). Change it in Seller Hub, then re-check.` };
     case "switch":
-      return { fixed: false, note: `eBay doesn't show the Simple Delivery size on this listing yet (it shows ${c.listed.label}). Once it's switched, confirm the packed size and the size you chose below.` };
+      return { fixed: false, note: `eBay doesn't show Simple Delivery sizes to the app (it still shows ${c.listed.label} after a switch). Once it's switched in Seller Hub, confirm the packed size and the package size you picked below.` };
     default:
       return { fixed: false, note: `Still not verified: ${c.listedTier ? "the packed item's size isn't known" : `the app can't read a postage size on the listing (eBay shows ${c.listed.label})`}. Confirm the packed size${c.listedTier ? "" : " and the size chosen on eBay"} below.` };
   }

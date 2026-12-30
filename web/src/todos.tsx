@@ -47,7 +47,7 @@ const RETRYABLE = ["ebay_refused_price"];
  */
 const POSTAGE_CODES = ["postage_size", "simple_delivery"];
 const POSTAGE_SIZES = [
-  ["", "As eBay shows it"],
+  ["", "Choose the size picked in Seller Hub"],
   ["letter", "Letter (24 x 16.5 x 0.5 cm, 100 g)"],
   ["large_letter", "Large letter (35.3 x 25 x 2.5 cm, 750 g)"],
   ["small_parcel", "Small parcel (45 x 35 x 16 cm, 2 kg)"],
@@ -58,7 +58,8 @@ function ConfirmSize({ busy, onConfirm }: { busy: boolean; onConfirm: (b: object
   const [f, setF] = useState({ lengthCm: "", widthCm: "", heightCm: "", weightKg: "", listed: "" });
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.target as HTMLInputElement).value });
   const n = (v: string) => Number(v.replace(",", "."));
-  const ready = [f.lengthCm, f.widthCm, f.heightCm, f.weightKg].every((v) => n(v) > 0);
+  // The size picked on eBay is required: eBay doesn't show a Simple Delivery package size to the app.
+  const ready = [f.lengthCm, f.widthCm, f.heightCm, f.weightKg].every((v) => n(v) > 0) && f.listed !== "";
   const box = (k: "lengthCm" | "widthCm" | "heightCm" | "weightKg", label: string) => (
     <label class="grid gap-1 text-xs font-semibold text-ink-2">
       {label}
@@ -68,7 +69,7 @@ function ConfirmSize({ busy, onConfirm }: { busy: boolean; onConfirm: (b: object
   return (
     <details class="mt-3 text-sm">
       <summary class="cursor-pointer font-semibold">Confirm the packed size</summary>
-      <p class="mt-2 text-muted">Measure it packed, as it will be posted. The app works out the size it needs and checks it against the listing.</p>
+      <p class="mt-2 text-muted">Measure it packed, as it will be posted, and say which package size is picked on eBay. eBay doesn't show Simple Delivery sizes to the app, so this is how it checks the size fits.</p>
       <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {box("lengthCm", "Length (cm)")}
         {box("widthCm", "Width (cm)")}
@@ -76,10 +77,10 @@ function ConfirmSize({ busy, onConfirm }: { busy: boolean; onConfirm: (b: object
         {box("weightKg", "Weight (kg)")}
       </div>
       <label class="mt-2 grid gap-1 text-xs font-semibold text-ink-2">
-        Size the listing is set to on eBay
+        Package size picked in Seller Hub (Edit listing, then Delivery, then Package size)
         <select value={f.listed} onChange={set("listed")}>
           {POSTAGE_SIZES.map(([v, label]) => (
-            <option key={v} value={v}>
+            <option key={v} value={v} disabled={v === ""}>
               {label}
             </option>
           ))}

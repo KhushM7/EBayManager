@@ -92,13 +92,13 @@ export function adviceOutcome(status: string, who: string | null | undefined): O
 /** Only these kinds' own words are shown; any other (replies, offers, messages) gets its kind and no text. */
 const WORDED_KINDS = ["price", "revise", "photos", "create_listing", "end_listing", "relist", "promote", "offer_to_watchers", "policy", "combined_postage"];
 
-/** A combined postage label in a line: the rule, and how many listings it goes on. */
+/** A combined postage label in a line: the rule, and how many listings the owner is asked to put it on. */
 export function combinedPostageTitle(a: any): string {
   const v = Number(a.value);
   const rule = a.ruleType === "EACH_ADDITIONAL_AMOUNT" ? `each extra item ${v > 0 ? `+£${v.toFixed(2)}` : "posts free"}` : a.ruleType === "EACH_ADDITIONAL_AMOUNT_OFF" ? `£${v.toFixed(2)} off each extra item` : `${v}% off each extra item`;
   const n = Array.isArray(a.itemIds) ? a.itemIds.length : 0;
   const on = n ? ` on ${n} ${n === 1 ? "listing" : "listings"}` : "";
-  return a.action === "attach" ? `Combined postage rule${on}` : `Combined postage: ${rule}${on}`;
+  return `Combined postage: ${rule}${on}`;
 }
 
 const pounds = (n: unknown) => (Number.isFinite(Number(n)) && n != null ? `£${Number(n).toFixed(2)}` : "");

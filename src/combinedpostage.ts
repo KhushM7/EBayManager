@@ -1,18 +1,19 @@
 import type { Env } from "./env";
 import { getCombinedShippingRules, type CombinedPostageRules, type FlatPostageRule } from "./ebay/sell";
 import { getItem } from "./ebay/trading";
-import { COMBINED_BY_HAND, COMBINED_POSTAGE_KEY, listingRuleId, postageRevision, type CombinedPostageState, type CombinedRuleType } from "./ebay/write";
+import { attachTodo, COMBINED_BY_HAND, COMBINED_POSTAGE_KEY, combinedWords, listingRuleId, type CombinedPostageState, type CombinedRuleType } from "./ebay/write";
 import { log } from "./log";
 import { postageOf } from "./pricing/engine";
 import { proposeAndNotify } from "./proposals";
-import type { TodoInput } from "./store";
 import { r2 } from "./util";
 
 // Combined postage (docs/pricing-engine.md, "Bundles"). Without a combined postage rule a buyer who takes two of
 // the seller's items pays postage twice, which undoes a bundle discount. eBay applies a rule at checkout by itself
 // once it is set up and put on the listings. Nightly this reads the account's rules (read only) and each live
-// listing's postage, and when there is no rule, a poor one, or listings without it, files one `combined_postage`
-// proposal for the owner to approve. Only the write gate (src/ebay/write.ts) changes eBay, after that approval.
+// listing's postage, and when there is no rule or a poor one, files one `combined_postage` proposal for the owner to
+// approve. Approved, the write gate (src/ebay/write.ts) sets only the account's rule. Listings are never changed:
+// most are on Simple Delivery, which eBay's API reports as flat Royal Mail postage, so writing a listing's postage
+// back would undo it. The owner puts the rule on listings in Seller Hub, from an Inbox to-do.
 
 const DAY = 86_400_000;
 /** Postage at or under this is a letter or small parcel: extra small items fit in the same parcel. */
@@ -21,18 +22,16 @@ export const SMALL_POSTAGE = 4;
 const MAX_EXTRA = 2.5;
 /** A rule within this of the recommended extra per item is good enough. */
 const SLACK = 0.5;
-/** A rejected proposal of the same kind holds the next one back this long. */
-const REJECTED_HOLD_DAYS = 30;
+/** After a proposal is approved or rejected, the next waits this long. */
+const HOLD_DAYS = 30;
 
 export interface PostedListing {
   itemId: string;
   title: string;
   /** The postage a buyer pays for it alone; null when it isn't flat-rate postage the app can read. */
   postage: number | null;
-  /** The combined postage rule on it, or null. */
+  /** The combined postage rule on it as eBay reports it, or null. */
   ruleId: string | null;
-  /** Why the app can't put the rule on it, or null when it can. */
-  byHand: string | null;
 }
 
 export interface Recommendation {
@@ -94,45 +93,21 @@ export function plan(rules: CombinedPostageRules, rec: Recommendation): Plan {
   return { action: "update", ruleId: best.r.id, ruleType: type, value, why: `The rule "${best.r.name ?? best.r.id}" still charges £${best.extra.toFixed(2)} for each extra item at the typical postage. ${basis}, so ${extra}.` };
 }
 
-/** A live listing's postage and rule, from eBay's GetItem. */
-export function postedFrom(item: any): PostedListing {
-  const p = postageOf(item);
-  const ruleCheck = postageRevision(item, "0");
-  return {
-    itemId: String(item?.ItemID ?? ""),
-    title: String(item?.Title ?? ""),
-    postage: p.kind === "flat" ? p.cost : null,
-    ruleId: listingRuleId(item),
-    byHand: "skip" in ruleCheck ? ruleCheck.skip : null,
-  };
-}
-
-/** The Inbox to-do for listings the rule should be on but the app can't revise; null when there are none. */
-export function byHandTodo(left: PostedListing[], ruleId: string): TodoInput | null {
-  if (!left.length) return null;
-  return {
-    code: COMBINED_BY_HAND,
-    kind: "you",
-    itemId: null,
-    itemTitle: null,
-    subject: "combined_postage",
-    title: `Set combined postage by hand on ${left.length} ${left.length === 1 ? "listing" : "listings"}`,
-    detail: [
-      `The shop's combined postage rule isn't on ${left.length === 1 ? "this listing" : "these listings"}, and the app can't safely change ${left.length === 1 ? "its" : "their"} postage:`,
-      ...left.slice(0, 25).map((l) => `- ${l.title}: ${l.byHand}`),
-      "In Seller Hub, open each listing and choose Edit. Under Postage, find Combined postage and choose the rule from the list, then save. A listing on a postage policy: open Business policies, edit the policy, tick the rule under Combined postage discounts and save. Tap Done when they're set.",
-    ].join("\n"),
-    fingerprint: `${ruleId}:${left.map((l) => l.itemId).sort().join(",")}`.slice(0, 2000),
-  };
-}
-
 const words = (x: { ruleType: string; value: number }) =>
   x.ruleType === "EACH_ADDITIONAL_AMOUNT" ? (x.value > 0 ? `each extra item +£${x.value.toFixed(2)}` : "each extra item posts free") : x.ruleType === "EACH_ADDITIONAL_AMOUNT_OFF" ? `£${x.value.toFixed(2)} off each extra item` : `${x.value}% off each extra item`;
 
+/** A live listing's postage and rule, from eBay's GetItem. A Simple Delivery listing reports flat Royal Mail here. */
+export function postedFrom(item: any): PostedListing {
+  const p = postageOf(item);
+  return { itemId: String(item?.ItemID ?? ""), title: String(item?.Title ?? ""), postage: p.kind === "flat" ? p.cost : null, ruleId: listingRuleId(item) };
+}
+
 /**
- * Nightly: reads the rules and each live listing's postage (reads only), and files at most one proposal: make or
- * change the rule (and put it on the listings), or put the existing rule on listings that lack it. Listings the
- * app can't revise go in one to-do. Nothing is filed while one is waiting, or for a month after one was rejected.
+ * Nightly: reads the rules and each live listing's postage (reads only). With no rule or a poor one it files one
+ * proposal to make or change the account's rule; nothing else is ever proposed, and no listing is ever changed. A
+ * good rule that listings don't show keeps one Inbox to-do (dismissed, it stays so until the rule changes), as
+ * eBay's reading of a listing's rule can't be relied on. Nothing is filed while a proposal waits, or for 30 days
+ * after one was approved or rejected.
  */
 export async function reviewCombinedPostage(env: Env, now = Date.now(), deps: { rules?: (env: Env) => Promise<CombinedPostageRules>; read?: (env: Env, id: string) => Promise<any> } = {}): Promise<string> {
   const live = await env.store.listings.latestSet();
@@ -159,39 +134,29 @@ export async function reviewCombinedPostage(env: Env, now = Date.now(), deps: { 
   const p = plan(rules, rec);
   if (p.action === "none") return p.why;
 
-  const state = await env.store.kv.getJson<CombinedPostageState>(COMBINED_POSTAGE_KEY);
-  if (p.action === "keep" && state?.ruleId !== p.ruleId) await env.store.kv.setJson(COMBINED_POSTAGE_KEY, { ruleId: p.ruleId, ruleType: rules.flatType, value: null, verified: posted.some((l) => l.ruleId === p.ruleId), at: now } satisfies CombinedPostageState);
-  const target = p.ruleId;
-  const missing = posted.filter((l) => target == null || l.ruleId !== target);
-  const canSet = missing.filter((l) => !l.byHand);
-  const byHand = missing.filter((l) => l.byHand);
-  if (target) await env.store.todos.sync("postage", { codes: [COMBINED_BY_HAND] }, [byHandTodo(byHand, target)].filter((t): t is TodoInput => t != null), now);
-  if (p.action === "keep" && !canSet.length) return `rule ${p.ruleId} is fine and on every listing the app can change${byHand.length ? `; ${byHand.length} to set by hand` : ""}`;
+  if (p.action === "keep") {
+    const kept = rules.flat.find((r) => r.id === p.ruleId)!;
+    const type = rules.flatType as CombinedRuleType;
+    const value = (type === "EACH_ADDITIONAL_AMOUNT" ? kept.eachAdditional : type === "EACH_ADDITIONAL_AMOUNT_OFF" ? kept.amountOff : kept.percentOff) ?? 0;
+    const state = await env.store.kv.getJson<CombinedPostageState>(COMBINED_POSTAGE_KEY);
+    if (state?.ruleId !== p.ruleId) await env.store.kv.setJson(COMBINED_POSTAGE_KEY, { ruleId: p.ruleId, ruleType: type, value, at: now } satisfies CombinedPostageState);
+    const missing = posted.filter((l) => l.ruleId !== p.ruleId);
+    const todo = attachTodo(combinedWords({ ruleType: type, value }), missing);
+    await env.store.todos.sync("postage", { codes: [COMBINED_BY_HAND] }, todo ? [todo] : [], now);
+    return `rule ${p.ruleId} is fine${missing.length ? `; ${missing.length} listings don't show it (to-do)` : ""}`;
+  }
 
   const mine = await env.store.proposals.listWhere([{ f: "kind", op: "=", v: "combined_postage" }]);
   if (mine.some((x) => x.status === "pending")) return "a combined postage label is already waiting";
-  const action = p.action === "keep" ? "attach" : p.action;
-  if (mine.some((x) => x.status === "rejected" && now - (x.decided_at ?? x.created_at) < REJECTED_HOLD_DAYS * DAY && JSON.parse(x.payload).action === action)) return `held: a combined postage label was rejected in the last ${REJECTED_HOLD_DAYS} days`;
+  if (mine.some((x) => x.status !== "expired" && now - (x.decided_at ?? x.created_at) < HOLD_DAYS * DAY)) return `held: a combined postage label was decided in the last ${HOLD_DAYS} days`;
 
-  const itemIds = canSet.slice(0, 100).map((l) => l.itemId);
-  let payload: Record<string, unknown>;
-  if (p.action === "keep") {
-    // An attach carries the rule's own figure, which the gate checks like any other.
-    const kept = rules.flat.find((r) => r.id === p.ruleId)!;
-    const type = rules.flatType as CombinedRuleType;
-    const value = type === "EACH_ADDITIONAL_AMOUNT" ? kept.eachAdditional : type === "EACH_ADDITIONAL_AMOUNT_OFF" ? kept.amountOff : kept.percentOff;
-    payload = { action: "attach", ruleId: p.ruleId, ruleType: type, value, duration: rules.duration, itemIds, medianPostage: rec.median };
-  } else payload = { action: p.action, ruleId: p.ruleId, ruleType: p.ruleType, value: p.value, duration: rules.duration, itemIds, medianPostage: rec.median };
-  const n = itemIds.length;
-  const on = `${n} ${n === 1 ? "listing" : "listings"}`;
+  const itemIds = posted.slice(0, 100).map((l) => l.itemId);
+  const payload = { action: p.action, ruleId: p.ruleId, ruleType: p.ruleType, value: p.value, duration: rules.duration, itemIds, medianPostage: rec.median };
   const reason = [
-    p.action === "keep" ? `${p.why} It isn't on ${on} yet, so a buyer of several of those pays postage for each.` : p.why,
-    n ? `Approving it ${p.action === "keep" ? "puts the rule" : "also puts it"} on ${on}; eBay then works out the postage at checkout by itself.` : "",
-    byHand.length ? `${byHand.length} more can't be changed by the app: the Inbox has a to-do for ${byHand.length === 1 ? "it" : "them"}.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const title = p.action === "keep" ? `Combined postage: put the rule on ${on}` : `Combined postage: ${words(p)}`;
+    p.why,
+    "Approving it sets only the shop's rule on eBay; no listing is changed. An Inbox to-do then lists the listings to put it on in Seller Hub (Simple Delivery listings may not offer it).",
+  ].join(" ");
+  const title = `Combined postage: ${words(p)}`;
   await proposeAndNotify(env, { kind: "combined_postage", payload, reason }, title, reason);
   return `proposed: ${title}`;
 }

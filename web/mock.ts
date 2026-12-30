@@ -101,6 +101,8 @@ const todos = [
   todo("c1", "claude", "claude_review", "Let Claude improve this listing", "6 specifics found in published specs: Brand, Model, Colour, Material, Type, Style, from the published specifications for the IKEA Hemnes TV bench.\nThin description: 140 characters. Add condition, what's included and measurements if known.", { item_id: "110591497700", item_title: "Hemnes TV bench, white stain, 148 cm" }),
   todo("c2", "claude", "claude_review", "Let Claude improve this listing", "1 specifics found in published specs: Connectivity, from the published specifications for the Galaxy Buds 2 Pro.", { item_id: "178245985136", item_title: "Samsung Galaxy Buds 2 Pro Case" }),
   todo("y1", "you", "photos", "Add more photos", "4 photos now. More angles, the label or model number, and close-ups of any wear help it sell.", { item_id: "110591497601", item_title: "Designer ceiling lights x2, brushed brass" }),
+  todo("y3", "you", "simple_delivery", "Switch postage to Simple Delivery: Small parcel, up to 1 kg", "\u26a0 Picking a smaller size than this means we pay the difference when it sells.\n1. Seller Hub \u2192 Listings \u2192 Active \u2192 Edit this listing.\n2. Delivery \u2192 Simple Delivery.\n3. Package size: Small parcel, up to 1 kg (45 x 35 x 16 cm). Save.", { source: "app", item_id: "880118019228", item_title: "HTI Traditional Games Chess Set 2 Player Folding Board" }),
+  todo("r1", "you", "ebay_refused_price", "eBay refused the price change", "You approved the price change, but eBay didn't accept it, so nothing changed on eBay.\neBay said: ReviseFixedPriceItem failed: The amount that will be automatically declined can't be greater than or equal to the Buy It Now price.", { source: "app", item_id: "110591497700", item_title: "Microsoft Surface Dock 1661 with Power Supply" }),
   todo("y2", "you", "health", "Freshen this listing", "Listed 112 days with no watchers.\nOnly 0 views in the last 7 days.\nClaude: A clearer title with the brand and diameter should bring it into more searches.", { source: "nightly", item_id: "110591497601", item_title: "Designer ceiling lights x2, brushed brass" }),
 ];
 
@@ -162,7 +164,7 @@ export function mockApi(): Plugin {
         if (p.startsWith("/bundles")) {
           const items = [["110591497965", "TEST Classic Strategy Board Game Complete", 12], ["110591497599", "TEST Family Word Game", 8]].map(([itemId, title, price]) => ({ itemId, title, price }));
           const tiers = [{ count: 2, percent: 10 }];
-          const examples = [{ count: 2, percent: 10, low: { titles: ["a", "b"], full: 21.6, pays: 19.46, saves: 2.14, youGet: 18 }, high: null }];
+          const examples = [{ count: 2, percent: 10, low: { titles: ["a", "b"], full: 21.6, pays: 19.46, saves: 2.14, listed: 20, youGet: 18 }, high: null }];
           const group = { id: "g1", name: "Board games", source: "rules", reason: "Both are board games.", itemIds: items.map((x) => x.itemId), items, leftOut: [], tiers, examples, valid: true };
           const x = { key: "k1", action: "activate", groupId: "g1", title: "Start the Board games bundle", why: "Two related games, neither selling alone.", itemIds: group.itemIds, exclude: ["110591497601"], tiers, examples, guide: [{ where: "eBay app", steps: ["Open Selling, then Bundles.", "Set Buy 2 to 10%.", "Exclude the listings below, then Save."] }] };
           return send({ listings: [...items, { itemId: "110591497601", title: "TEST White Ceramic Coffee Mug 350ml", price: 6 }].map((l) => ({ ...l, unfit: null })), active: null, suggestion: x, groups: [group], history: [], splits: [] });
@@ -179,8 +181,22 @@ export function mockApi(): Plugin {
           const want = url.searchParams.get("outcome");
           return send({ rows: all.filter((r) => !want || r.outcome.group === want), next: null });
         }
+        if (p === "/summary" && req.method === "GET")
+          return send({
+            push: false,
+            summary: {
+              day: new Date(now).toISOString().slice(0, 10), at: now - 6 * h, since: now - 30 * h,
+              total: "8 listings: 41 views this week (+12%), 9 watching (+1), 1 offer, no sales",
+              listings: [
+                { itemId: "178305367532", title: "Techlink Arena TV stand", headline: "1 new watcher (5 \u2192 6), 14 views (+40%)", status: "Offer to watchers brought forward tonight", points: ["Views 14 this week (10 the week before)", "Watchers 6 (+1 since yesterday)", "Offer to watchers suggested tonight"], triggered: true },
+                { itemId: "178310678490", title: "Microsoft Surface Dock 1661", headline: "27 views this week, no watchers", status: "Waiting: price change suggested; next step Wed", points: ["Views 27 (+8%)", "No watchers after 155 days"], triggered: false },
+                { itemId: "880118019228", title: "HTI Chess Set", headline: "No change", status: "Nothing needed now; next price check Fri", points: ["Views 3 (same as last week)"], triggered: false },
+              ],
+            },
+          });
+        if (p === "/summary/push" && req.method === "POST") return send({ push: true });
         if (p === "/todos") return send(todos.filter((x) => x.status === (url.searchParams.get("status") ?? "open")).map((x) => ({ ...x, points: todoPoints(x.detail) })));
-        const todoAction = p.match(/^\/todos\/(todo:[\w-]+)\/(done|dismiss|answer|claude)$/);
+        const todoAction = p.match(/^\/todos\/(todo:[\w-]+)\/(done|dismiss|answer|claude|retry)$/);
         if (todoAction) {
           const x = todos.find((y) => y.id === todoAction[1]);
           if (!x || x.status !== "open") return send({ error: "Already dealt with" }, 409);

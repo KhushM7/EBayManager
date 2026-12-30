@@ -159,8 +159,12 @@ price only, floor checked again), and a refused proposal doesn't count as the li
 through `propose_price_change` (`src/tools.ts`), which refuses any price that isn't one of the engine's options
 from a check in the last 3 days. The skip rules and thresholds are in
 [selling-system.md](selling-system.md#price-changes). A listing is due when its last check is older than
-`REPRICE_AFTER_MS` (6 days less 6 hours, so a check made at about this time 6 nights ago is due), or whenever its
-sales-ladder step tonight is the price. With `all` (the first-day audit), every listing is priced.
+`REPRICE_AFTER_MS` (6 days less 6 hours, so a check made at about this time 6 nights ago is due), whenever its
+sales-ladder step tonight is the price, or when new sold comparables arrived since its last check (the `new_comps`
+trigger, `src/triggers.ts`: its search's cached sales were fetched after the check and include sales dated after any
+it saw). Those come first in the night's five. The trigger reads the cache only, so finding it uses no sold-data
+search; a check older than 6 days no longer decides whether the price can move once new comparables are in. With
+`all` (the first-day audit), every listing is priced.
 
 ## Bundles
 

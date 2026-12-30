@@ -10,6 +10,7 @@ import { History, inboxStart, useSeen } from "./history";
 import { Todos } from "./todos";
 import { Facts, StyleCard } from "./report";
 import { ListingRulesCard } from "./rules";
+import { EditPhotos, openPhotos, photosParam } from "./listing/editphotos";
 import { CountUp, EASE_OUT, Icons, item, list, PriceDelta, SPRING, Toasts, useToasts } from "./ui";
 
 export interface ScreenProps {
@@ -40,6 +41,7 @@ const usd = (n: number) => "$" + (n ?? 0).toFixed(2);
 const KIND: Record<string, { label: string; Icon: (p: { size?: number }) => any; tone: string }> = {
   price: { label: "Price change", Icon: Icons.tag, tone: "text-blue bg-blue-soft" },
   revise: { label: "Listing edit", Icon: Icons.sparkles, tone: "text-blue bg-blue-soft" },
+  photos: { label: "New photos", Icon: Icons.image, tone: "text-blue bg-blue-soft" },
   create_listing: { label: "New listing", Icon: Icons.box, tone: "text-green bg-green-soft" },
   message: { label: "Reply to a buyer", Icon: Icons.message, tone: "text-yellow bg-yellow-soft" },
   new_message: { label: "Message a buyer", Icon: Icons.message, tone: "text-accent bg-accent-soft" },
@@ -229,6 +231,7 @@ function ProposalCard({
                 ) : (
                   p.kind === "message" && a.body && <p class="quote">{a.body}</p>
                 )}
+                {p.kind === "price" && waiting && <p class="text-sm text-muted">Any Best Offer auto-accept and auto-decline prices move with it, keeping their share of the price and never below your floor.</p>}
                 {p.kind === "revise" && a.itemSpecifics && (
                   <p class="quote text-sm">
                     {Object.entries(a.itemSpecifics)
@@ -525,6 +528,9 @@ function ListingCard({ l, me, onSignedOut, onChanged, go, reload }: { l: Listing
               </>
             )}
           </button>
+          <button class="btn-link inline-flex items-center gap-1.5" onClick={() => openPhotos(l.item_id)}>
+            <Icons.image size={15} /> Edit photos
+          </button>
           {owner && <PriceCheck itemId={l.item_id} current={Number(l.price)} onSignedOut={onSignedOut} onChanged={onChanged} />}
         </div>
         {owner && <Facts itemId={l.item_id} hasFloor={l.floor_price != null} onSignedOut={onSignedOut} />}
@@ -534,7 +540,18 @@ function ListingCard({ l, me, onSignedOut, onChanged, go, reload }: { l: Listing
   );
 }
 
-export function Listings({ me, onSignedOut, onChanged, go }: ScreenProps) {
+export function Listings(props: ScreenProps) {
+  // Edit photos for one listing lives at /listings?photos=<item id>, so the back button and a reload both work.
+  const [photos, setPhotos] = useState(photosParam());
+  useEffect(() => {
+    const on = () => setPhotos(photosParam());
+    addEventListener("popstate", on);
+    return () => removeEventListener("popstate", on);
+  }, []);
+  return photos ? <EditPhotos key={photos} itemId={photos} onSignedOut={props.onSignedOut} onChanged={props.onChanged} /> : <ListingsGrid {...props} />;
+}
+
+function ListingsGrid({ me, onSignedOut, onChanged, go }: ScreenProps) {
   const { data, error, reload } = useData<Listing[]>("/listings", onSignedOut);
   const [refreshing, setRefreshing] = useState(false);
 

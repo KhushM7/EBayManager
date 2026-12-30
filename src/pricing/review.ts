@@ -10,6 +10,8 @@ import { holdsListing } from "../proposals";
 const DAY = 86_400_000;
 /** Listings re-priced per night: keeps sold-data searches well inside the monthly caps. */
 export const PRICED_PER_NIGHT = 5;
+/** A listing's last engine check is old enough to repeat after this: 6 days, less a few hours' slack for run times. */
+export const REPRICE_AFTER_MS = 6 * DAY - 6 * 3_600_000;
 /** A change smaller than this isn't worth a proposal. */
 export const MIN_CHANGE = 0.05;
 /** Below this confidence the engine's price is shown on a check, but not proposed. */
@@ -52,7 +54,12 @@ export async function reviewPrices(
     .filter((s) => !held.has(s.item_id) && !recentlyChanged.has(s.item_id))
     .map((s) => ({ item_id: s.item_id, title: s.title, price: s.price, last_check: lastCheck.get(s.item_id) ?? null }))
     .sort((a, b) => (a.last_check ?? 0) - (b.last_check ?? 0));
-  const due = results.filter((r) => opts.all || !r.last_check || now - r.last_check > 6 * DAY).slice(0, opts.limit ?? PRICED_PER_NIGHT);
+  // Re-priced after 6 days, counted in nights: a check made at about this time 6 nights ago is due, even if
+  // tonight's run starts a few seconds earlier than that one did. A listing whose sales-ladder step tonight is the
+  // price is re-priced whatever the age of its last check.
+  const due = results
+    .filter((r) => opts.all || !r.last_check || now - r.last_check > REPRICE_AFTER_MS || opts.ladder?.get(r.item_id)?.rung === "price")
+    .slice(0, opts.limit ?? PRICED_PER_NIGHT);
   const propose = tools.find((t) => t.name === "propose_price_change")!;
   let proposed = 0;
   let asked = 0;

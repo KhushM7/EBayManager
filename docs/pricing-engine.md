@@ -140,12 +140,27 @@ recommended price (`V` above), never below the floor or the value floor. The acc
 are in [selling-system.md](selling-system.md#best-offers). It runs from the 5-minute poll (`src/inbox.ts`) on a
 fresh engine check; Claude only words the message to the buyer.
 
+## Offer thresholds
+
+eBay refuses a new price at or under a listing's Best Offer auto-accept or auto-decline price. So when a price
+proposal is applied, the write gate reads the listing (`GetItem`) and sends `ListingDetails.BestOfferAutoAcceptPrice`
+and `ListingDetails.MinimumBestOfferPrice` in the same `ReviseFixedPriceItem` call (`planThresholds()` in
+`src/pricing/thresholds.ts`). Each keeps its share of the old price, rounded down to the penny, is lifted to the floor
+if it would fall under it, and always auto-decline < auto-accept < price. If the floor leaves no room under the new
+price, the price isn't proposed or approved. The price label says the thresholds move with it.
+
+A price eBay refused can be filed again from its Inbox to-do (**Try again**, `retryFailed()` in `src/proposals.ts`;
+price only, floor checked again), and a refused proposal doesn't count as the listing's ladder step
+(`src/ladder.ts`), so the next night can suggest it again.
+
 ## Nightly price review
 
 `reviewPrices()` re-prices up to 5 listings a night, least recently checked first, and files a price proposal
 through `propose_price_change` (`src/tools.ts`), which refuses any price that isn't one of the engine's options
 from a check in the last 3 days. The skip rules and thresholds are in
-[selling-system.md](selling-system.md#price-changes). With `all` (the first-day audit), every listing is priced.
+[selling-system.md](selling-system.md#price-changes). A listing is due when its last check is older than
+`REPRICE_AFTER_MS` (6 days less 6 hours, so a check made at about this time 6 nights ago is due), or whenever its
+sales-ladder step tonight is the price. With `all` (the first-day audit), every listing is priced.
 
 ## Bundles
 
@@ -197,5 +212,6 @@ regression** across products (needs thousands of sales per category).
 
 `test/pricing-model.test.ts`, `test/pricing-engine.test.ts`, `test/pricing-seller.test.ts` (one test per case of the
 seller rule), `test/pricing-consistency.test.ts` (price, options and reason agree), `test/pricing-offers.test.ts`,
+`test/offer-thresholds.test.ts`,
 `test/pricing-fixes.test.ts`, `test/offers.test.ts`, `test/ladder.test.ts`, `test/promotion.test.ts`,
 `test/watchers.test.ts`, `test/bundle-assistant.test.ts`.

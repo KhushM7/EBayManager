@@ -46,6 +46,28 @@ zoom, a thirds grid, and the shapes Square, 4:3 or Original. **Centre on item** 
 the middle so it fills about two thirds of the frame, never cutting it off or going under eBay's 500 px minimum.
 **Arrange** (`arrange.tsx`): drag the tiles into order; the first is the main photo.
 
+## Editing a live listing's photos
+
+For photos uploaded wrongly (in the wrong order, crooked, badly cropped) on a listing that's already live, without
+making the listing again. **Edit photos** on a listing's card in Listings opens `/listings?photos=<item id>`
+(`web/src/listing/editphotos.tsx`), with the same photo step as New listing: arrange, the editor (rotate, crop and
+shape, straighten, light, Magic tools), remove, take or upload more. It works on phone and desktop.
+
+- **Reading the photos** (`src/listingphotos.ts`): the server reads the listing (`GetItem`) and fetches each photo
+  from eBay's picture host through `src/ebay/pictures.ts` (https, eBay's picture hosts only, no redirects, eBay's
+  largest size first), then stores them privately as a draft marked `edit_of`, served from the app's own address
+  so the editor can use them. A listing with a photo off eBay's picture service, or one that can't be read, is
+  refused rather than shown without it, since saving would delete that photo. Edit drafts never show in the drafts
+  list and take photo changes only.
+- **Saving** files a `photos` proposal and approves it with the same tap, as with a message a person writes; anyone
+  who can make a new listing can do it. The write gate uploads only new and edited photos (each upload audited),
+  keeps every unchanged photo's eBay address, and sends `ReviseFixedPriceItem` with `PictureDetails` alone, in the
+  chosen order (the first is the main photo). The title, description, price and the rest are never sent. With
+  writes off it's recorded only; with changes paused it's held until resumed. If the photos were changed on eBay
+  since the edit started, saving refuses, so nothing removed there comes back.
+- **A refusal** shows eBay's answer, files the usual "eBay refused" to-do, and reopens the edit with the work kept.
+  The edit's photos are deleted 30 days after it's applied, like a published draft's.
+
 ## Postage
 
 Quotes come from the **Parcel2Go Quoting API** (`src/postage.ts`, reference in [parcel2go-api.md](parcel2go-api.md)):
@@ -58,6 +80,9 @@ Collection in person is offered as well by default, and a listing can be collect
 be set through eBay's API, so after a listing is published the app files a to-do to switch it in Seller Hub, with
 the parcel size to choose (the smallest every side fits, with the weight kept 5% under the band; items over £750
 need their own postage).
+
+A posted item (not collection only or courier) needs a postage size before the draft can be sent for approval.
+After publishing, the [postage size check](listing-assistant.md#postage-size-check) keeps watching the listing.
 
 ## Safety
 
@@ -75,4 +100,5 @@ sold-data searches. Nothing is spent until the photo review is asked for.
 ## Tests
 
 `test/drafts.test.ts`, `test/newlisting.test.ts`, `test/listing-checks.test.ts`, `test/listing-frame.test.ts`,
-`test/listing-tidy.test.ts`, `test/editor-geometry.test.ts`, `test/editor-pixels.test.ts`, `test/postage-plan.test.ts`.
+`test/listing-tidy.test.ts`, `test/editor-geometry.test.ts`, `test/editor-pixels.test.ts`, `test/postage-plan.test.ts`,
+`test/listingphotos.test.ts`.

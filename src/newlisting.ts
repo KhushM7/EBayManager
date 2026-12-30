@@ -648,6 +648,10 @@ export function missingSteps(d: DraftRow): string[] {
   for (const a of d.aspects ?? []) if (a.required && !d.listing?.specifics.some((s) => s.name === a.name)) m.push(`Add the required item specific "${a.name}".`);
   if (!d.price) m.push("Choose a price.");
   if (!d.postage) m.push("Set postage or collection.");
+  // The postage size is a required choice (K, 2026-12-30: a small parcel went out as a letter): a posted item needs
+  // eBay's size for it, from the packed parcel or chosen from the list, unless it goes by courier.
+  else if (!d.postage.collectionOnly && d.postage.mode !== "courier" && !d.postage.size)
+    m.push("Choose the postage size (or give the packed parcel's measurements so the app can work it out).");
   return m;
 }
 

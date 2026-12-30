@@ -29,6 +29,11 @@ export interface DraftPhoto {
   edited?: { key: string; bytes: number; width: number; height: number; at: number; edits: string[]; issues?: string[] } | null;
   /** Which version goes on the listing. */
   use_edited?: boolean;
+  /**
+   * A live listing's photo, read from eBay for "Edit photos" (src/listingphotos.ts): its eBay address. While the
+   * original is used, saving sends this address back unchanged instead of uploading the photo again.
+   */
+  ebay_url?: string | null;
 }
 
 /** What Claude saw in the photos (step L2). Facts and flaws name the photo they were read from. */
@@ -78,6 +83,12 @@ export interface DraftRow {
   /** K's name for the draft in the drafts list only (never shown to Claude or eBay). */
   name?: string | null;
   photos: DraftPhoto[];
+  /**
+   * Set when this draft edits a live listing's photos ("Edit photos", src/listingphotos.ts) rather than making a
+   * new listing: the listing, its title when read, and its eBay photo addresses in order at that time. Such a
+   * draft never shows in the drafts list and only takes photo changes.
+   */
+  edit_of?: { itemId: string; title: string; urls: string[] } | null;
   review?: DraftReview | null;
   facts?: DraftFacts | null;
   /** Published specifications for the exact product (src/specs.ts), each with its source page. */
@@ -145,8 +156,8 @@ export function draftsRepo(docs: DocStore) {
     if (d.status !== "open") throw new Error("This draft has been submitted and can't be changed.");
   };
   return {
-    async create(by: string, now: number): Promise<DraftRow> {
-      const d: DraftRow = { id: `draft_${crypto.randomUUID()}`, status: "open", created_by: by, created_at: now, updated_at: now, title: null, photos: [] };
+    async create(by: string, now: number, fields: { edit_of?: DraftRow["edit_of"] } = {}): Promise<DraftRow> {
+      const d: DraftRow = { id: `draft_${crypto.randomUUID()}`, status: "open", created_by: by, created_at: now, updated_at: now, title: null, photos: [], ...fields };
       await docs.create(C, { ...d, pk: PK, type: "draft" });
       return d;
     },

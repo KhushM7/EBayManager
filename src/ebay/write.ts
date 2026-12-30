@@ -1,13 +1,15 @@
 import type { Env } from "../env";
 import type { Proposal } from "../proposals";
 import { PROMOTION_RATE, RETURNS, WATCHER_OFFER } from "../rules";
-import { EbayCallError, esc, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
+import { EbayCallError, esc, getItem, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
 import { getCampaigns, getPromotedListings } from "./sell";
 import { ebayHosts } from "./hosts";
+import { isEbayPictureUrl } from "./pictures";
 import { structure } from "./inbox";
 import { NEW_MESSAGE_PATH, newMessageBody } from "./messages";
 import { log, swallow } from "../log";
 import { seqId } from "../store/doc";
+import { offerSettingsOf, planThresholds, type ThresholdPlan } from "../pricing/thresholds";
 
 // The write gate. This is the only module that may send an eBay write (enforced by test/safety.test.ts).
 // It reads the proposal's state from the store itself, so a caller can't talk it into applying something.
@@ -40,6 +42,31 @@ const bestOfferXml = (on: unknown) =>
 
 const cdata = (s: string) => `<![CDATA[${s.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
 
+/**
+ * A price change's Best Offer thresholds, sent in the same ReviseFixedPriceItem call (src/pricing/thresholds.ts):
+ * ListingDetails.BestOfferAutoAcceptPrice and ListingDetails.MinimumBestOfferPrice, each with its currency.
+ */
+function thresholdsXml(t: unknown): string {
+  const x = t as { autoAccept?: unknown; autoDecline?: unknown; currency?: unknown } | null;
+  if (!x || typeof x !== "object") return "";
+  const cur = esc(String(x.currency ?? "GBP"));
+  const amount = (tag: string, v: unknown) => (Number(v) > 0 ? `<${tag} currencyID="${cur}">${Number(v).toFixed(2)}</${tag}>` : "");
+  const inner = amount("BestOfferAutoAcceptPrice", x.autoAccept) + amount("MinimumBestOfferPrice", x.autoDecline);
+  return inner ? `<ListingDetails>${inner}</ListingDetails>` : "";
+}
+
+/**
+ * What a new price does to this listing's Best Offer thresholds, from eBay's own copy of the listing (GetItem, a
+ * read) and K's floor. If eBay can't be read, nothing is sent with the price (as before), and eBay itself refuses
+ * a change it can't make.
+ */
+export async function priceThresholdPlan(env: Env, itemId: string, newPrice: number): Promise<ThresholdPlan> {
+  const item = await getItem(env, itemId).catch(swallow(env, "price.offer_thresholds_unread", { itemId }));
+  if (!item) return { send: false };
+  const floor = (await env.store.listings.getSettings(itemId))?.floor_price ?? null;
+  return planThresholds(offerSettingsOf(item), newPrice, floor);
+}
+
 function specificsXml(specifics: Record<string, string | string[]> | undefined): string {
   if (!specifics || !Object.keys(specifics).length) return "";
   const lists = Object.entries(specifics).map(
@@ -49,6 +76,26 @@ function specificsXml(specifics: Record<string, string | string[]> | undefined):
   return `<ItemSpecifics>${lists.join("")}</ItemSpecifics>`;
 }
 
+/** Stands in for a photo the gate uploads when applying; never sent (ebayWrite refuses a call that still holds one). */
+const TO_UPLOAD = "photo-to-upload-";
+/** eBay's most photos per listing. */
+const MAX_PICTURES = 24;
+
+/**
+ * A `photos` proposal's list, in order (main photo first): each entry is an eBay address kept as it is, or the
+ * storage key of a new or edited photo, uploaded by the gate. Refuses anything else.
+ */
+export function photoList(a: any): ({ url: string } | { key: string })[] {
+  const list: unknown[] = Array.isArray(a?.photos) ? a.photos : [];
+  if (!list.length) throw new WriteRefused("A listing needs at least one photo.");
+  if (list.length > MAX_PICTURES) throw new WriteRefused(`eBay allows ${MAX_PICTURES} photos per listing, not ${list.length}.`);
+  return list.map((x: any, i) => {
+    if (typeof x?.url === "string" && isEbayPictureUrl(x.url)) return { url: x.url };
+    if (typeof x?.key === "string" && /^drafts\/draft_[\w-]{1,64}\/[\w-]{1,80}\.jpg$/.test(x.key)) return { key: x.key };
+    throw new WriteRefused(`Photo ${i + 1} isn't an eBay picture or a stored photo.`);
+  });
+}
+
 /** Builds the eBay call for a proposal. Kinds without a builder can be approved but not applied yet. */
 export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): WriteCall {
   const a = JSON.parse(p.payload);
@@ -56,7 +103,8 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
     case "price":
       return {
         call: "ReviseFixedPriceItem",
-        xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID><StartPrice>${Number(a.newPrice).toFixed(2)}</StartPrice></Item>`,
+        // The listing's Best Offer thresholds move with the price when it has them (filled in by ebayWrite).
+        xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID><StartPrice>${Number(a.newPrice).toFixed(2)}</StartPrice>${thresholdsXml(a.offerThresholds)}</Item>`,
       };
     case "revise": {
       const fields = [
@@ -67,6 +115,16 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
       ].join("");
       if (!fields) throw new Error("Revision has no title, description, item specifics or Best Offer setting");
       return { call: "ReviseFixedPriceItem", xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID>${fields}</Item>` };
+    }
+    case "photos": {
+      // A live listing's photos, replaced as a whole list in the order given (eBay's first is the main photo).
+      // Only the pictures: the title, description, price and everything else are left out, so eBay keeps them.
+      if (!p.item_id) throw new WriteRefused("A photo change needs a listing.");
+      const urls = photoList(a).map((x, i) => ("url" in x ? x.url : `${TO_UPLOAD}${i + 1}`));
+      return {
+        call: "ReviseFixedPriceItem",
+        xml: `<Item><ItemID>${esc(p.item_id)}</ItemID><PictureDetails>${urls.map((u) => `<PictureURL>${esc(u)}</PictureURL>`).join("")}</PictureDetails></Item>`,
+      };
     }
     case "create_listing": {
       const pictures = (a.pictureUrls ?? []).map((u: string) => `<PictureURL>${esc(u)}</PictureURL>`).join("");
@@ -244,6 +302,30 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
         built = callFor({ ...p, payload: JSON.stringify({ ...a, pictureUrls: pictures.urls }) });
       }
     }
+    // A live listing's new photo list: only new and edited photos are uploaded; the rest keep their eBay address.
+    if (p.kind === "photos") {
+      const a = JSON.parse(p.payload);
+      const list = photoList(a);
+      const keys = list.flatMap((x) => ("key" in x ? [x.key] : []));
+      if (keys.length) {
+        const up = await uploadPictures(env, p.id, keys);
+        // Never revise with fewer photos than K chose (Sandbox's picture service being down would do that).
+        if (up.sandboxDown || up.urls.length !== keys.length) throw new Error("eBay's picture service didn't take the new photos, so the listing wasn't changed");
+        let n = 0;
+        built = callFor({ ...p, payload: JSON.stringify({ ...a, photos: list.map((x) => ("key" in x ? { url: up.urls[n++] } : x)) }) });
+      }
+      if (built.xml.includes(TO_UPLOAD)) throw new Error("A photo wasn't uploaded, so the listing wasn't changed");
+    }
+    // A new price carries the listing's Best Offer thresholds with it: eBay refuses a price at or under either.
+    if (p.kind === "price" && p.item_id) {
+      const a = JSON.parse(p.payload);
+      const plan = await priceThresholdPlan(env, p.item_id, Number(a.newPrice));
+      if ("blocked" in plan) throw new Error(`Not sent: ${plan.blocked}. Lower the floor or the Best Offer prices in Seller Hub, or reject this price.`);
+      if (plan.send) {
+        built = callFor({ ...p, payload: JSON.stringify({ ...a, offerThresholds: { ...plan.thresholds, currency: plan.currency } }) });
+        note = ` (${plan.note})`;
+      }
+    }
     if (built.promote) return await applyPromotion(env, p.id, p.item_id!, built.promote);
     if (built.rest) {
       const res = await restWrite(env, built.rest.method, built.rest.path, built.rest.body);
@@ -263,6 +345,11 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
     }
     const summary = (res.ItemID ? `${built.call} ok, item ${res.ItemID}` : `${built.call} ok`) + note;
     await audit(env, p.id, built.call, built.xml, "applied", JSON.stringify(res));
+    if (p.kind === "photos") {
+      const a = JSON.parse(p.payload);
+      // The edit's photos are kept for 30 days, then deleted (eBay keeps its own copies), as for a new listing.
+      if (typeof a.draftId === "string") await env.store.drafts.setStatus(a.draftId, "published", Date.now(), { published_at: Date.now() }).catch(swallow(env, "photos.draft_close_failed", { proposalId: p.id }));
+    }
     if (p.kind === "revise" && p.item_id) {
       const a = JSON.parse(p.payload);
       if (typeof a.title === "string" && a.title) await env.store.listings.retitleSpecs(p.item_id, a.title).catch(() => null);
@@ -365,7 +452,8 @@ async function applyPromotion(env: Env, proposalId: string, itemId: string, x: {
 
 /**
  * Uploads a new listing's photos to eBay's picture service, sent as the image bytes, and returns eBay's
- * addresses for them, in order. Only called while applying an approved create_listing, after the gate's claim.
+ * addresses for them, in order. Only called while applying an approved create_listing or photos change (a live
+ * listing's new and edited photos), after the gate's claim.
  * Each upload is in the audit log.
  *
  * Production uses the Media API (createImageFromFile): eBay retired Trading's UploadSiteHostedPictures there

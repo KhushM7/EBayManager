@@ -84,6 +84,40 @@ those edits unless asked.
 The drafting rules always win over the style: only facts from the listing, no price agreements, everything kept on
 eBay, no buyer names. Offer messages must match the answer the code decided and never mention another price.
 
+## Postage size check
+
+A sale once went out on a letter postage size when the item was a small parcel, and the difference came out of the
+owner's pocket. So the app checks every live listing's postage size against the item's size (`src/postagecheck.ts`).
+It never changes eBay, and it makes no Claude call.
+
+- **The item's size**, best first: the packed size someone confirmed in the Inbox; the packed parcel from New
+  listing; the item's own size from its item specifics on eBay and its published specs (no packaging, so only a
+  lower bound).
+- **The listing's size**, from eBay's `GetItem` reply: the package type (`ShippingPackageDetails`, such as Letter or
+  LargeEnvelope), else a size in a postage service's code, else the parcel declared on the listing. A plain Royal
+  Mail charge (how New listing publishes) has no size the app can read; then a person confirms it, and that lasts
+  until the listing's postage settings change.
+- **Royal Mail limits used** (`TIER_LIMITS`):
+
+  | Size | Up to | Weight |
+  | --- | --- | --- |
+  | Letter | 24 x 16.5 x 0.5 cm | 100 g |
+  | Large letter | 35.3 x 25 x 2.5 cm | 750 g (Royal Mail's own, stricter than eBay's 1 kg Simple Delivery large letter) |
+  | Small parcel | 45 x 35 x 16 cm | 2 kg |
+  | Medium parcel | 61 x 46 x 46 cm | 20 kg |
+
+- **What it files:** "Postage too small: set to Letter, needs Small parcel" when the size is too small (with one
+  notification); "Check the postage size: not verified yet" for a listing from the last 14 days when either size is
+  unknown; and "Switch postage to Simple Delivery" for new listings until the switch is seen or confirmed. These
+  three **can't be dismissed or ticked off**: **Re-check** reads the listing on eBay again and closes it only when the
+  size fits, and **Confirm the packed size** saves the measured size, which closes it if it fits. A size two or more
+  steps bigger than a known packed size is an ordinary to-do ("Postage may be bigger than needed") that can be
+  dismissed.
+- **How often** (`POSTAGE_SCHEDULE`): with the poll's 15-minute checks. Listings with an open postage to-do are read
+  every run, listings from the last 2 days hourly, then every 6 hours up to 14 days, then daily; at most 10 `GetItem`
+  calls a run, and the list of live listings is read at most hourly. The first-day audit runs the same check on the
+  listings it has already read.
+
 ## The owner's listing rules
 
 A suggestion box for how listings are written (`src/guidance.ts`, **Settings → Your rules for titles and

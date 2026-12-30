@@ -9,8 +9,9 @@ suggestions). A proposal changes eBay only after someone approves it, and only t
 
 | Kind | What it changes | eBay call | Built |
 | --- | --- | --- | --- |
-| `price` | A listing's price | Trading `ReviseFixedPriceItem` | Yes |
+| `price` | A listing's price, moving any Best Offer auto-accept and auto-decline prices with it | Trading `GetItem`, then `ReviseFixedPriceItem` | Yes |
 | `revise` | Title, description, item specifics, Best Offer setting | Trading `ReviseFixedPriceItem` | Yes |
+| `photos` | A live listing's photos (order, edits, removed, added), from **Edit photos**: filed and approved by the same tap | Media `createImageFromFile` for new and edited photos, then Trading `ReviseFixedPriceItem` with `PictureDetails` only | Yes |
 | `create_listing` | Publishes a new listing with its photos | Media `createImageFromFile`, Trading `AddFixedPriceItem` | Yes |
 | `message` | A reply to a buyer's question | Trading `AddMemberMessageRTQ` | Yes |
 | `new_message` | A message a person wrote to a buyer | Message `sendMessage` | Yes |

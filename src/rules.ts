@@ -14,6 +14,8 @@ export const LOCKED_KINDS = [
   "end_listing",
   "policy",
   "promote",
+  // A person's own photo edit, filed and approved by the same tap in the app (src/listingphotos.ts).
+  "photos",
 ] as const;
 
 /** A pending proposal expires after this many days, and so do its signed approval links. */

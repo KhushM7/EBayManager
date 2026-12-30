@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ViteDevServer } from "vite";
+import { briefFor } from "../src/brief";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const H = 3_600_000;
@@ -231,7 +232,9 @@ export async function draftsMock(server: ViteDevServer, req: any, res: any, raw:
   if (p === "/proposals" && req.method === "GET") {
     const rows = await env.store.proposals.listByStatus(status, "desc", 200);
     const mine = rows.map((r: any) => ({ ...r, item_title: null, item_price: null, payload: JSON.parse(r.payload) }));
-    await reply(Response.json([...mine, ...sample.proposals.filter((x) => x.status === status)]));
+    // As the real /api/proposals does: each with its short points (src/brief.ts).
+    const all = [...mine, ...sample.proposals.filter((x) => x.status === status)].map((x) => ({ ...x, brief: briefFor(x) }));
+    await reply(Response.json(all));
     return true;
   }
   const body = JSON.parse(raw.toString() || "{}");

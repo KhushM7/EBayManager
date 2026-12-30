@@ -37,8 +37,10 @@ them); relist with the fixes after 90+ quiet days.
 
 Each night the sales ladder decides which listings need a better title and item specifics
 ([selling-system.md](selling-system.md#liquidity-and-the-sales-ladder-what-to-do-with-a-slow-position)). Claude
-looks at up to 5 of them, least recently looked at first, and may propose one small change. An unchanged listing
-keeps its last review for 7 days, and no listing edit is proposed for a listing changed in the last 7 days.
+looks at up to 5 of them, least recently looked at first, and may propose one small change. A listing whose views
+or search impressions doubled or halved week on week is looked at that night too, past the ladder's weekly wait
+([selling-system.md](selling-system.md#event-triggers-when-something-changes-dont-wait-the-week)). An unchanged
+listing (same flags, title, price, owner's facts, watchers and views band) keeps its last review for 7 days, and no listing edit is proposed for a listing changed in the last 7 days.
 Title and description changes aren't proposed while the listing has an open offer or a sale, since eBay refuses
 them.
 

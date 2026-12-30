@@ -89,6 +89,14 @@ stateDiagram-v2
   to-dos. Replies stay.
 - Each proposal stores the old value, the new value, the reason and any guardrail flags (for example "more than
   10% change").
+- **Short points** (`src/brief.ts`): each suggestion also carries a brief on its payload, shown in the Inbox and sent
+  as the push body: **Change** (for example £5.46 → £4.99 (−9%)), **Why** (one or two short reasons with their
+  numbers), **Market** (one line: what sold and the cheapest live listing), **Options** (the engine's prices, the
+  recommended one marked) and **Confidence**. Everything else (set-aside counts, the engine's full reasoning) sits
+  behind a collapsed **Details**. Price briefs are built from the engine's decision; Claude's reason is one sentence
+  of 15 words or fewer and never repeats the engine. Older proposals without a brief have one read from their
+  reason: split into sentences, repeats dropped, options and confidence picked out. To-do details show as a few
+  points, with the rest under Details.
 
 ## History
 

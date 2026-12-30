@@ -4,6 +4,7 @@ import { api, SignedOut, type Me } from "./api";
 import { ago } from "./format";
 import { useSeen } from "./history";
 import { EASE_OUT, Icons, item, list } from "./ui";
+import { TodayCard } from "./today";
 
 // Inbox to-dos (src/todos.ts): what needs one of you but isn't an eBay change. Each leads with what to do.
 // Answers are saved as the owner's facts; "Let Claude draft" runs the listing review, whose changes come back as
@@ -26,6 +27,8 @@ export interface Todo {
   decided_at: number | null;
   decided_by: string | null;
   note: string | null;
+  /** The detail as short points, the rest for Details, and raw diagnostics apart (src/brief.ts, todoPoints). */
+  points?: { points: string[]; more: string[]; diagnostics: string | null };
 }
 
 const KIND: Record<Todo["kind"], [string, string, (p: { size?: number }) => any]> = {
@@ -133,6 +136,34 @@ function Detail({ text: full }: { text: string }) {
   );
 }
 
+/** A to-do's detail as a few points; the rest behind Details. */
+function Points({ p }: { p: NonNullable<Todo["points"]> }) {
+  return (
+    <>
+      {p.points.length === 1 ? (
+        <p>{p.points[0]}</p>
+      ) : (
+        <ul class="todo-points">
+          {p.points.map((l) => (
+            <li>{l}</li>
+          ))}
+        </ul>
+      )}
+      {p.more.length > 0 && (
+        <details class="brief-details">
+          <summary>Details</summary>
+          <ul class="todo-points">
+            {p.more.map((l) => (
+              <li>{l}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {p.diagnostics && <Diagnostics text={p.diagnostics} />}
+    </>
+  );
+}
+
 function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; owner: boolean; onDone: () => void; onSignedOut: () => void }) {
   const seen = useSeen(t.id);
   const [answer, setAnswer] = useState("");
@@ -172,7 +203,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
       </div>
       <div class="mt-3 text-[15px] text-ink-2">
         {t.question && <p class="quote">{t.question}</p>}
-        <Detail text={t.detail} />
+        {t.points ? <Points p={t.points} /> : <Detail text={t.detail} />}
       </div>
       {canAnswer && !result && (
         <label class="mt-3 grid gap-1.5 text-sm font-semibold text-ink-2">
@@ -243,8 +274,12 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
   useEffect(() => {
     load();
   }, []);
-  if (!rows?.length) return null;
+  // Last night's summary leads the Inbox, to-dos or not (web/src/today.tsx).
+  const today = <TodayCard me={me} onSignedOut={onSignedOut} />;
+  if (!rows?.length) return <>{today}</>;
   return (
+    <>
+    {today}
     <section aria-label="Suggestions">
       <h2 class="inbox-sub flex items-center gap-2">
         <Icons.sparkles size={18} class="text-accent" /> Your assistant suggests
@@ -257,5 +292,6 @@ export function Todos({ me, onSignedOut, onCount, onChanged }: { me: Me; onSigne
         </AnimatePresence>
       </motion.ol>
     </section>
+    </>
   );
 }

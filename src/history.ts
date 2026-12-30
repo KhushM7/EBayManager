@@ -3,6 +3,7 @@ import { log, swallow } from "./log";
 import type { ProposalRow, TodoRow } from "./store";
 import { nothingSent } from "./store/proposals";
 import type { ReasonCode, SuggestionEvent, SuggestionSource } from "./store/events";
+import { briefFor } from "./brief";
 
 // History: every suggestion the app has made and what became of it (docs/approvals.md). Three kinds in one list:
 // labels (proposals), to-dos and the old bundle advice. It reads what is stored and says so plainly when a reason
@@ -356,7 +357,10 @@ export async function handleSuggestions(env: Env, path: string, method: string, 
   }
   if (path === "/suggestions/attention" && method === "GET") {
     const titles = await env.store.listings.latestAll();
-    return (await needsAttention(env)).map((p) => ({ ...p, item_title: (p.item_id && titles.get(p.item_id)?.title) || null, item_price: null, payload: JSON.parse(p.payload) }));
+    return (await needsAttention(env)).map((p) => {
+      const payload = JSON.parse(p.payload);
+      return { ...p, item_title: (p.item_id && titles.get(p.item_id)?.title) || null, item_price: null, payload, brief: briefFor({ kind: p.kind, payload, reason: p.reason }) };
+    });
   }
   if (path === "/suggestions/seen" && method === "POST") return { ok: true, seen: await markSeen(env, (await body())?.ids, user) };
   return null;

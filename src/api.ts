@@ -4,7 +4,7 @@ import { runNightly } from "./nightly";
 import { claudeAvailable, claudeDailyBudgetUsd } from "./rules";
 import { pollInbox } from "./inbox";
 import { handleOffers } from "./offersapi";
-import { applyApproved, createProposal, decide, editProposal, retryFailed } from "./proposals";
+import { applyApproved, createProposal, decide, DIAGNOSTICS_MARK, editProposal, retryFailed } from "./proposals";
 import { handleListingPhotos } from "./listingphotos";
 import { keyLoginAllowed } from "./session";
 import { saveSubscription, vapidPublicKey } from "./push";
@@ -31,6 +31,8 @@ import { allowances, checkAllowances, setClaudeCredit } from "./allowance";
 import { ebayNeedsReconnect, serviceStatuses } from "./services";
 import { lastRuns } from "./monitor";
 import { handlePhotoAi } from "./imageai";
+import { SUMMARY_PUSH_KEY, type DailySummary } from "./summary";
+import { briefFor, todoPoints } from "./brief";
 
 // JSON API for the dashboard. Everything except sign-in needs a signed-in person (docs/security.md); some
 // actions are owner-only. Sign-in failures are rate-limited per network.
@@ -166,7 +168,9 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
       rows.map((p) => {
         const l = p.item_id ? latest.get(p.item_id) : undefined;
         const seen = l && l.taken_at ? l : undefined;
-        return { ...p, item_title: seen?.title ?? null, item_price: seen?.price ?? null, payload: JSON.parse(p.payload) };
+        const payload = JSON.parse(p.payload);
+        // The short points the Inbox shows (src/brief.ts): filed with the proposal, or read from an older one's reason.
+        return { ...p, item_title: seen?.title ?? null, item_price: seen?.price ?? null, payload, brief: briefFor({ kind: p.kind, payload, reason: p.reason }) };
       }),
     );
   }
@@ -296,6 +300,18 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
 
   if (path === "/inbox/poll" && method === "POST") return json(await pollInbox(env));
 
+  // The daily summary (src/summary.ts): the latest night's, for the Inbox's Today card, and its optional notification.
+  if (path === "/summary" && method === "GET") {
+    const [summary] = await env.store.summaries.recent<DailySummary>(1);
+    return json({ summary: summary ?? null, push: (await env.store.kv.get(SUMMARY_PUSH_KEY)) === "1" });
+  }
+  if (path === "/summary/push" && method === "POST") {
+    if (!owner) return ownerOnly();
+    const on = (await body(request)).on === true;
+    await env.store.kv.set(SUMMARY_PUSH_KEY, on ? "1" : "0");
+    return json({ push: on });
+  }
+
   if (path === "/push/subscribe" && method === "POST") {
     const { subscription } = await body(request);
     const s = subscription ?? {};
@@ -393,7 +409,8 @@ export async function handleApi(env: Env, request: Request, url: URL, pre?: Sess
     }
     const rows = await env.store.todos.list(status as "open");
     rows.sort((a, b) => (status === "open" ? order[a.kind] - order[b.kind] || a.created_at - b.created_at : (b.decided_at ?? 0) - (a.decided_at ?? 0)));
-    return json(rows);
+    // The detail as short points, the rest for "Details", and any raw diagnostics apart (src/brief.ts).
+    return json(rows.map((t) => ({ ...t, points: todoPoints(t.detail ?? "", DIAGNOSTICS_MARK) })));
   }
   const todoPath = path.match(/^\/todos\/(todo:[\w-]{1,64})\/(done|dismiss|answer|claude|postage|retry)$/);
   if (todoPath && method === "POST") {

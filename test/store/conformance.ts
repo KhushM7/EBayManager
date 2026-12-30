@@ -78,6 +78,23 @@ export function runConformance(name: string, make: () => Promise<DocStore>, opts
       expect(await d.get("auth", "new2", "auth")).not.toBeNull();
     });
 
+    it("keeps one daily summary per night, newest first, and one listing's history in order", async () => {
+      const s = makeStore(await make());
+      await s.summaries.put({ day: "2026-12-28", at: 1000, total: "a" });
+      await s.summaries.put({ day: "2026-12-29", at: 2000, total: "b" });
+      await s.summaries.put({ day: "2026-12-29", at: 2500, total: "c" });
+      expect((await s.summaries.recent<{ day: string; total: string }>(5)).map((x) => [x.day, x.total])).toEqual([["2026-12-29", "c"], ["2026-12-28", "a"]]);
+      expect(await s.summaries.get<{ total: string }>("2026-12-28")).toMatchObject({ total: "a", at: 1000 });
+      const row = (watch_count: number) => [{ item_id: "h1", title: "x", price: 5, currency: "GBP", quantity_available: 1, watch_count, start_time: "2026-12-01T00:00:00Z" }];
+      await s.listings.writeSnapshot(100, row(1));
+      await s.listings.writeTraffic(150, [{ itemId: "h1", views: 4, impressions: 90 }]);
+      await s.listings.writeSnapshot(200, row(2));
+      const h = await s.listings.history("h1", 100);
+      expect(h.snapshots.map((x) => x.watch_count)).toEqual([1, 2]);
+      expect(h.traffic).toEqual([{ taken_at: 150, views_7d: 4, impressions_7d: 90 }]);
+      expect((await s.listings.history("h1", 160)).snapshots).toHaveLength(1);
+    });
+
     if (opts.ttl !== false)
       it("lets documents with a ttl expire", async () => {
         const d = await make();

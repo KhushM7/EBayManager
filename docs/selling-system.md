@@ -130,6 +130,32 @@ A rung that can't do anything tonight (eBay won't allow an offer, an ad wouldn't
 price change) is passed over. If eBay's answer couldn't be read, the listing waits rather than falling through to a
 price cut. A price change of 10% or more is proposed whatever the rung, because then the market has moved.
 
+### Event triggers: when something changes, don't wait the week
+
+With a handful of listings little changes from day to day, so most nights a listing just waits out the ladder's
+week. Three events bring a step forward that night instead (`src/triggers.ts`). Each is found from data the nightly
+already keeps (snapshots, traffic, the sold-data cache) and costs nothing; each only brings a step forward, and every
+guard still applies: eBay's offer eligibility, the 14-day rejection cooldown, floors, the 7-day holds after a price
+change or listing edit, and the engine's 5% / 30% confidence bar.
+
+| Event | Measured against | What it brings forward |
+| --- | --- | --- |
+| **New watcher** | Watchers in the last snapshot at least 12 hours before tonight's | The offer to watchers, past the weekly gap, if eBay says the listing can take one and no offer was rejected or sent in the last 14 days. An offer eBay already allows needed no trigger; it now says why it came |
+| **Traffic jump or drop** | The 7-day views and search impressions recorded about a week ago (5 to 9 days back) | Claude's listing review tonight, flagged or not, past the weekly gap (but not past an offer or ad that is the listing's step tonight, nor the 7-day holds). Counts at 2× up or 0.5× down, and only with at least 10 views or 200 impressions in the busier week, so 1 → 2 views doesn't |
+| **New sold comparables** | The listing's last price check: its search's cached sales were fetched after it, with sales dated after any it saw (junk titles and the seller's own item left out) | A price check tonight, whatever the last check's age; past the weekly gap, or for a listing that needed nothing, the price becomes its step |
+
+The trigger leads the reason of the suggestion it brings ("1 new watcher since yesterday (2 → 3). eBay says...")
+and appears in the daily summary as "Brought forward: ...". The nightly record's `triggers` step lists them.
+
+### The daily summary
+
+Each night ends with a summary built from the night's own figures, with no Claude call and nothing to approve
+(`src/summary.ts`): per live listing, views and search impressions this week against the week before, watchers
+against yesterday, offers received and sales since the last summary, any trigger, labels filed tonight, and its
+ladder status in plain words ("Nothing needed now; next price check Fri", "Waiting: offer sent to watchers, ends
+Thu; next step Mon"), plus one line for the shop. One document is kept per night for 120 days. The app shows the
+latest as the **Today** card at the top of the Inbox ([app.md](app.md#the-today-card)).
+
 ### A listing's price over time
 
 There is **no automatic markdown schedule**. The price only moves when the market moves (competitors list, sell or
@@ -298,7 +324,7 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Days between price changes | 7 | `src/rules.ts` (`MIN_DAYS_BETWEEN_PRICE_CHANGES`) |
 | The three options shown | Quicker (8% less, never below the floor), recommended, higher (8% more) | `src/pricing/model.ts` |
 | Listings re-priced per night | 5, least recently checked first | `src/pricing/review.ts` (`PRICED_PER_NIGHT`) |
-| When a listing is due | Its last check is older than 6 days less 6 hours of slack (so last week's check at the same time counts), or tonight's sales-ladder step for it is the price, whatever its last check's age | `src/pricing/review.ts` (`REPRICE_AFTER_MS`) |
+| When a listing is due | Its last check is older than 6 days less 6 hours of slack (so last week's check at the same time counts), tonight's sales-ladder step for it is the price, or new sold comparables appeared since its last check, whatever that check's age (those go first) | `src/pricing/review.ts` (`REPRICE_AFTER_MS`), `src/triggers.ts` |
 | Proposed only when | The move is 5%+ (`MIN_CHANGE`) and confidence 30%+ (`MIN_CONFIDENCE`) | `src/pricing/review.ts` |
 | Skipped | A price change waiting or approved, one agreed in the last 7 days, or one applied in the last 7 days | `src/pricing/review.ts` |
 | Proposed whatever the sales ladder says | A move of 10%+ (`MARKET_MOVED`) | `src/pricing/review.ts` |
@@ -328,7 +354,7 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 
 | Rule | Value | Where |
 | --- | --- | --- |
-| When | Whenever eBay says the listing is eligible (watched or not: eBay also counts baskets and earlier watches) | `src/watchers.ts`, `src/ladder.ts` |
+| When | Whenever eBay says the listing is eligible (watched or not: eBay also counts baskets and earlier watches); a new watcher since yesterday leads the reason | `src/watchers.ts`, `src/ladder.ts`, `src/triggers.ts` |
 | Discount | Exactly 5% (eBay's minimum and the owner's maximum); the write gate refuses any other | `src/rules.ts` (`WATCHER_OFFER`) |
 | Duration | 2 days (eBay's rule), no counter-offers | `src/rules.ts` |
 | Not sent when | It would go below the floor, a price change is in progress, or the owner rejected one for this listing in the last 14 days | `src/watchers.ts` |
@@ -357,12 +383,13 @@ All in `src/pricing/model.ts` (`charmPrice`, `charmBelow`, `endNear`, `endPrice`
 | Too soon | Listed under 7 days (except an eligible offer) | `src/ladder.ts` |
 | A listing edit has had its chance | 30 days (`EDIT_SETTLE_DAYS`) | `src/ladder.ts` |
 | Not counted as a step taken | Dry runs from read-only days, proposals that expired unanswered, and proposals eBay refused (so a refused price can be suggested again the next night) | `src/ladder.ts` |
+| Brought forward past the weekly gap | A new watcher (the offer), new sold comparables (the price), a traffic jump or drop (Claude's review) | `src/triggers.ts` (`TRAFFIC_TRIGGER`), `src/ladder.ts` |
 | Health flag: stale | 30+ days, no watchers | `src/health.ts` |
 | Health flag: watched, not selling | 14+ days, 3+ watchers | `src/health.ts` |
 | Health flag: low views | Under 5 views in 7 days, listed 7+ days | `src/health.ts` |
 | Health flag: low click-through | 200+ impressions, under 0.5% opened | `src/health.ts` |
 | Left alone | A listing with a pending proposal, or changed in the last 7 days | `src/health.ts` |
-| Claude listing reviews per night | 5, least recently looked at first; an unchanged listing keeps its last review for 7 days | `src/nightly.ts` |
+| Claude listing reviews per night | 5, least recently looked at first; an unchanged listing keeps its last review for 7 days. Unchanged means the same flags, title, price, floor, facts, labels waiting, edit and price limits, watcher count and views band (0-4, 5-9, 10-19, 20-39, ...) | `src/nightly.ts` (`triageFingerprint`) |
 | Revise or relist (first-day audit) | Revise if 3+ people watch (ending would lose them); relist with the fixes after 90+ quiet days | `src/firstday.ts` (`reviseOrRelist`) |
 | Title or description changes | Not proposed while an offer is open or the listing has a sale (eBay refuses them) | `src/ebay/trading.ts` (`titleLockReason`) |
 

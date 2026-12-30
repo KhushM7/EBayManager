@@ -65,3 +65,14 @@ Photos are stored in Azure Blob Storage (Cloudflare R2 until the move on 2026-11
 ### The app's New listing flow
 
 Built (2026-11-06): the **New listing** wizard (`web/src/wizard.tsx`, at `/new`) runs on the drafts server (`/api/drafts`, `src/drafts.ts` and `src/newlisting.ts`). See [add-listing.md](add-listing.md) for the steps. The placeholder `/api/listing-assistant/*` contract the wizard was first drawn against is gone.
+
+## Postage size check (2026-12-30, K's request)
+
+The Clipology sale went out on a letter postage size when it was a small parcel, and the difference came out of K's pocket. So the app now checks every live listing's postage size against the item's size (`src/postagecheck.ts`). It never changes eBay.
+
+- **The item's size**, best first: the packed size someone confirmed in the Inbox; the packed parcel from Add Listing; the item's own size from its item specifics on eBay and its published specs (no packaging, so only a lower bound). No Claude call.
+- **The listing's size**, from eBay's GetItem reply: the package type (`ShippingPackageDetails`, such as Letter or LargeEnvelope), else a size in a postage service's code, else the parcel declared on the listing. A plain Royal Mail charge (how Add Listing publishes) has no size the app can read; then a person confirms it, and that lasts until the listing's postage settings change.
+- **Royal Mail limits used:** Letter 24 x 16.5 x 0.5 cm, 100 g; Large letter 35.3 x 25 x 2.5 cm, 750 g (Royal Mail's, stricter than eBay's 1 kg Simple Delivery large letter); Small parcel 45 x 35 x 16 cm, 2 kg; Medium parcel 61 x 46 x 46 cm, 20 kg.
+- **What it files:** "Postage too small: set to Letter, needs Small parcel" when the size is too small (with a notification, once); "Check the postage size: not verified yet" for a listing from the last 14 days when either size is unknown; the existing "Switch postage to Simple Delivery" to-do for new Add Listing listings until the switch is seen or confirmed. These three can't be dismissed or ticked off: **Re-check** reads the listing on eBay again and closes it only when the size fits; **Confirm the packed size** saves the measured packed size (and, if eBay's reply shows no size, the size chosen on eBay), which stops the nagging if it fits. A size two or more steps bigger than a known packed size is an ordinary to-do ("Postage may be bigger than needed") that can be dismissed.
+- **How often:** with the 15-minute checks of the poll timer. Listings with an open postage to-do are read every run, listings from the last 2 days hourly, then every 6 hours to 14 days, then daily; at most 10 GetItem calls a run, and the active-listing list is read at most hourly. The first-day audit runs the same check on the listings it has already read.
+- **Add Listing:** a posted item (not collection only or courier) now needs a postage size before it can be sent for approval.

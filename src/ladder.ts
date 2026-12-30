@@ -154,8 +154,9 @@ export async function ladderFor(env: Env, now = Date.now(), checks?: LadderCheck
   const labels = (await Promise.all(kinds.map((k) => env.store.proposals.listWhere([{ f: "kind", op: "=", v: k }])))).flat();
   const out = new Map<string, LadderStep>();
   for (const l of await env.store.listings.latestSet()) {
-    // Dry runs from the read-only days and labels that expired unanswered aren't steps taken.
-    const mine = labels.filter((p) => p.item_id === l.item_id && p.status !== "expired" && !(env.WRITE_MODE === "approval" && p.dry_run));
+    // Dry runs from the read-only days, labels that expired unanswered and labels eBay refused (nothing changed on
+    // eBay) aren't steps taken: a refused change can be suggested again the next night.
+    const mine = labels.filter((p) => p.item_id === l.item_id && p.status !== "expired" && p.status !== "failed" && !(env.WRITE_MODE === "approval" && p.dry_run));
     const last: LadderInput["last"] = {};
     for (const k of kinds) {
       const at = Math.max(0, ...mine.filter((p) => p.kind === k).map((p) => p.decided_at ?? p.created_at));

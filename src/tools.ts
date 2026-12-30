@@ -3,7 +3,8 @@ import { getActiveListings, getItem, titleLock } from "./ebay/trading";
 import { snapshotListings } from "./snapshot";
 import { searchActiveComps } from "./ebay/browse";
 import { listProposals, proposeAndNotify } from "./proposals";
-import { gateClosedReason, setWritesPaused, verifyNewListing } from "./ebay/write";
+import { gateClosedReason, priceThresholdPlan, setWritesPaused, verifyNewListing } from "./ebay/write";
+import { floorMayBlock, OFFER_THRESHOLDS_NOTE } from "./pricing/thresholds";
 import { MAX_PRICE_STEP, MIN_DAYS_BETWEEN_PRICE_CHANGES } from "./rules";
 import { currentPricing, priceListing } from "./pricing/engine";
 import { specsFor } from "./specs";
@@ -97,6 +98,12 @@ export const tools: Tool[] = [
       const settings = await env.store.listings.getSettings(a.item_id);
       if (settings?.floor_price != null && a.new_price < settings.floor_price)
         throw new Error(`Below K's floor of ${settings.floor_price}; not proposed.`);
+      // At the floor, the listing's Best Offer thresholds (which must sit below the price, never below the floor)
+      // may have nowhere to go: such a price can't be sent, so it isn't proposed.
+      if (floorMayBlock(a.new_price, settings?.floor_price)) {
+        const plan = await priceThresholdPlan(env, a.item_id, a.new_price);
+        if ("blocked" in plan) throw new Error(`Not proposed: ${plan.blocked}.`);
+      }
       // Every price comes from the pricing engine: one of its three options from a check in the last 3 days.
       const engine = await enginePriceCheck(env, a.item_id, a.new_price);
       a.reason = `${a.reason}\nEngine: ${engine}`;
@@ -123,7 +130,7 @@ export const tools: Tool[] = [
         env,
         { kind: "price", itemId: a.item_id, payload: { oldPrice: last?.price ?? null, newPrice: a.new_price, flags }, reason: a.reason },
         `Price: ${from}${a.new_price}`,
-        [a.reason, ...flags.map((f) => `Note: ${f}`)].join("\n"),
+        [a.reason, ...flags.map((f) => `Note: ${f}`), OFFER_THRESHOLDS_NOTE].join("\n"),
       );
       return { ...out, flags };
     },

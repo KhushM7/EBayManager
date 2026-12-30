@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import type { Proposal } from "../proposals";
 import { PROMOTION_RATE, RETURNS, WATCHER_OFFER } from "../rules";
-import { EbayCallError, esc, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
+import { EbayCallError, esc, getItem, mediaUpload, restWrite, tradingRequest, tradingUpload } from "./trading";
 import { getCampaigns, getPromotedListings } from "./sell";
 import { ebayHosts } from "./hosts";
 import { isEbayPictureUrl } from "./pictures";
@@ -9,6 +9,7 @@ import { structure } from "./inbox";
 import { NEW_MESSAGE_PATH, newMessageBody } from "./messages";
 import { log, swallow } from "../log";
 import { seqId } from "../store/doc";
+import { offerSettingsOf, planThresholds, type ThresholdPlan } from "../pricing/thresholds";
 
 // The write gate. This is the only module that may send an eBay write (enforced by test/safety.test.ts).
 // It reads the proposal's state from the store itself, so a caller can't talk it into applying something.
@@ -40,6 +41,31 @@ const bestOfferXml = (on: unknown) =>
   typeof on === "boolean" ? `<BestOfferDetails><BestOfferEnabled>${on}</BestOfferEnabled></BestOfferDetails>` : "";
 
 const cdata = (s: string) => `<![CDATA[${s.replace(/]]>/g, "]]]]><![CDATA[>")}]]>`;
+
+/**
+ * A price change's Best Offer thresholds, sent in the same ReviseFixedPriceItem call (src/pricing/thresholds.ts):
+ * ListingDetails.BestOfferAutoAcceptPrice and ListingDetails.MinimumBestOfferPrice, each with its currency.
+ */
+function thresholdsXml(t: unknown): string {
+  const x = t as { autoAccept?: unknown; autoDecline?: unknown; currency?: unknown } | null;
+  if (!x || typeof x !== "object") return "";
+  const cur = esc(String(x.currency ?? "GBP"));
+  const amount = (tag: string, v: unknown) => (Number(v) > 0 ? `<${tag} currencyID="${cur}">${Number(v).toFixed(2)}</${tag}>` : "");
+  const inner = amount("BestOfferAutoAcceptPrice", x.autoAccept) + amount("MinimumBestOfferPrice", x.autoDecline);
+  return inner ? `<ListingDetails>${inner}</ListingDetails>` : "";
+}
+
+/**
+ * What a new price does to this listing's Best Offer thresholds, from eBay's own copy of the listing (GetItem, a
+ * read) and K's floor. If eBay can't be read, nothing is sent with the price (as before), and eBay itself refuses
+ * a change it can't make.
+ */
+export async function priceThresholdPlan(env: Env, itemId: string, newPrice: number): Promise<ThresholdPlan> {
+  const item = await getItem(env, itemId).catch(swallow(env, "price.offer_thresholds_unread", { itemId }));
+  if (!item) return { send: false };
+  const floor = (await env.store.listings.getSettings(itemId))?.floor_price ?? null;
+  return planThresholds(offerSettingsOf(item), newPrice, floor);
+}
 
 function specificsXml(specifics: Record<string, string | string[]> | undefined): string {
   if (!specifics || !Object.keys(specifics).length) return "";
@@ -77,7 +103,8 @@ export function callFor(p: Pick<Proposal, "kind" | "item_id" | "payload">): Writ
     case "price":
       return {
         call: "ReviseFixedPriceItem",
-        xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID><StartPrice>${Number(a.newPrice).toFixed(2)}</StartPrice></Item>`,
+        // The listing's Best Offer thresholds move with the price when it has them (filled in by ebayWrite).
+        xml: `<Item><ItemID>${esc(p.item_id!)}</ItemID><StartPrice>${Number(a.newPrice).toFixed(2)}</StartPrice>${thresholdsXml(a.offerThresholds)}</Item>`,
       };
     case "revise": {
       const fields = [
@@ -288,6 +315,16 @@ export async function ebayWrite(env: Env, proposalId: string): Promise<string> {
         built = callFor({ ...p, payload: JSON.stringify({ ...a, photos: list.map((x) => ("key" in x ? { url: up.urls[n++] } : x)) }) });
       }
       if (built.xml.includes(TO_UPLOAD)) throw new Error("A photo wasn't uploaded, so the listing wasn't changed");
+    }
+    // A new price carries the listing's Best Offer thresholds with it: eBay refuses a price at or under either.
+    if (p.kind === "price" && p.item_id) {
+      const a = JSON.parse(p.payload);
+      const plan = await priceThresholdPlan(env, p.item_id, Number(a.newPrice));
+      if ("blocked" in plan) throw new Error(`Not sent: ${plan.blocked}. Lower the floor or the Best Offer prices in Seller Hub, or reject this price.`);
+      if (plan.send) {
+        built = callFor({ ...p, payload: JSON.stringify({ ...a, offerThresholds: { ...plan.thresholds, currency: plan.currency } }) });
+        note = ` (${plan.note})`;
+      }
     }
     if (built.promote) return await applyPromotion(env, p.id, p.item_id!, built.promote);
     if (built.rest) {

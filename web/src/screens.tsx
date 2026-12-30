@@ -229,6 +229,7 @@ function ProposalCard({
                 ) : (
                   p.kind === "message" && a.body && <p class="quote">{a.body}</p>
                 )}
+                {p.kind === "price" && waiting && <p class="text-sm text-muted">Any Best Offer auto-accept and auto-decline prices move with it, keeping their share of the price and never below your floor.</p>}
                 {p.kind === "revise" && a.itemSpecifics && (
                   <p class="quote text-sm">
                     {Object.entries(a.itemSpecifics)

@@ -1,7 +1,8 @@
 import type { Env } from "./env";
 import { titleLock } from "./ebay/trading";
 import { isQuestionOpen } from "./ebay/inbox";
-import { callFor, ebayWrite, WriteRefused } from "./ebay/write";
+import { callFor, ebayWrite, priceThresholdPlan, WriteRefused } from "./ebay/write";
+import { floorMayBlock } from "./pricing/thresholds";
 import { log } from "./log";
 import { push } from "./notify";
 import { swallow } from "./log";
@@ -213,11 +214,51 @@ export async function reportWriteFailure(env: Env, p: Pick<Proposal, "id" | "kin
     `error: ${message}`,
     ...calls.flatMap((c, i) => [`call ${i + 1}: ${c.call} -> ${c.outcome}`, `  sent: ${String(c.request ?? "").slice(0, 2500)}`, `  reply: ${String(c.response ?? "").slice(0, 4000)}`]),
   ].join("\n");
-  const detail = `You approved ${what}, but eBay didn't accept it, so nothing changed on eBay.\neBay said: ${message.split("\n")[0].slice(0, 300)}\nCopy the diagnostics below to Claude to get it fixed. Approving the label again won't help until then.\n${DIAGNOSTICS_MARK}\n${diagnostics}`;
+  const next = RETRYABLE_KINDS.includes(p.kind)
+    ? "Try again files a fresh label for the same change, for you to approve. If eBay refuses it the same way, copy the diagnostics below to Claude to get it fixed."
+    : "Copy the diagnostics below to Claude to get it fixed. Approving the label again won't help until then.";
+  const detail = `You approved ${what}, but eBay didn't accept it, so nothing changed on eBay.\neBay said: ${message.split("\n")[0].slice(0, 300)}\n${next}\n${DIAGNOSTICS_MARK}\n${diagnostics}`;
   await env.store.todos
     .sync("gate", { codes: [failedCode(p.kind)], itemIds: p.item_id ? [p.item_id] : null }, [{ code: failedCode(p.kind), kind: "you", itemId: p.item_id, itemTitle: title, subject: p.item_id ? null : p.id, title: `eBay refused ${what}`, detail, fingerprint: `${p.id}:${now}` }], now)
     .catch(swallow(env, "refusal.todo_failed", { proposalId: p.id }));
   await push(env, `eBay refused ${what}`, `${title ? `${title.slice(0, 60)}: ` : ""}${message.split("\n")[0].slice(0, 160)} The details are in the Inbox.`, undefined, `refused-${p.id}`).catch(swallow(env, "refusal.push_failed", { proposalId: p.id }));
+}
+
+/** Kinds whose "eBay refused" to-do can file the same change again (retryFailed). */
+export const RETRYABLE_KINDS = ["price"];
+
+/** Whether an "eBay refused" to-do can be tried again from the Inbox. */
+export const isRetryableTodo = (code: string) => RETRYABLE_KINDS.some((k) => code === failedCode(k));
+
+/**
+ * Try again, from an "eBay refused" to-do: a fresh label for the same change, which K approves as usual (a failed
+ * label stays failed: it's the record of what eBay refused). For a price, a price eBay refused because of the
+ * listing's Best Offer thresholds goes through now that they move with it (src/pricing/thresholds.ts). The floor is
+ * checked again; the rest is checked when it's approved and applied, as for any price label.
+ */
+export async function retryFailed(env: Env, todo: { code: string; item_id: string | null; fingerprint: string }): Promise<{ id: string } | { error: string }> {
+  if (!isRetryableTodo(todo.code) || !todo.item_id) return { error: "This to-do can't be tried again from here" };
+  // The to-do's fingerprint is "<label id>:<time>" (reportWriteFailure).
+  const failedId = todo.fingerprint.slice(0, todo.fingerprint.lastIndexOf(":"));
+  const p = failedId ? await getProposal(env, failedId) : null;
+  if (!p || p.kind !== "price" || p.item_id !== todo.item_id) return { error: "The refused label isn't known any more" };
+  if (p.status !== "failed") return { error: `That label is ${p.status}, not refused` };
+  const a = JSON.parse(p.payload);
+  const newPrice = Number(a.newPrice);
+  if (!(newPrice > 0)) return { error: "The refused label has no price" };
+  const floor = (await env.store.listings.getSettings(p.item_id))?.floor_price ?? null;
+  if (floor != null && newPrice < floor) return { error: `£${newPrice.toFixed(2)} is below your floor of £${floor.toFixed(2)}, so it isn't filed again` };
+  const latest = await env.store.listings.latest(p.item_id);
+  const oldPrice = latest && latest.taken_at ? latest.price : (a.oldPrice ?? null);
+  if (oldPrice != null && Math.abs(oldPrice - newPrice) < 0.005) return { error: `The listing is already at £${newPrice.toFixed(2)}: nothing to change` };
+  const row = await createProposal(env, {
+    kind: "price",
+    itemId: p.item_id,
+    payload: { ...a, oldPrice, retryOf: p.id },
+    reason: [p.reason, "Filed again after eBay refused it."].filter(Boolean).join("\n"),
+  });
+  await log(env, "info", "gate.retry_filed", { itemId: p.item_id, proposalId: row.id, detail: `again for ${p.id}` });
+  return { id: row.id };
 }
 
 /** The same kind of change has now gone through for this listing: its "eBay refused" to-do, if any, is resolved. */
@@ -286,6 +327,15 @@ export async function decide(env: Env, id: string, decision: "approve" | "reject
     if (a.title || a.description) {
       const lock = await titleLock(env, p.item_id);
       if (lock) return `Not approved yet: ${lock}. Approve it again after that.`;
+    }
+  }
+  // A floor at (or a penny under) the new price leaves no room for the listing's Best Offer thresholds, which eBay
+  // needs below the price: such a change isn't sent. Only then is the listing read here; the write gate reads it anyway.
+  if (p.kind === "price" && p.item_id) {
+    const newPrice = Number(JSON.parse(p.payload).newPrice);
+    if (floorMayBlock(newPrice, (await env.store.listings.getSettings(p.item_id))?.floor_price)) {
+      const plan = await priceThresholdPlan(env, p.item_id, newPrice);
+      if ("blocked" in plan) return `Not approved yet: ${plan.blocked}. Lower the floor or the Best Offer prices in Seller Hub, or reject this price.`;
     }
   }
 

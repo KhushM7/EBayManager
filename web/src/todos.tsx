@@ -35,6 +35,8 @@ const KIND: Record<Todo["kind"], [string, string, (p: { size?: number }) => any]
 };
 
 const DIAGNOSTICS_MARK = "--- diagnostics ---";
+/** "eBay refused" to-dos that can file the same change again (src/proposals.ts, RETRYABLE_KINDS). */
+const RETRYABLE = ["ebay_refused_price"];
 
 /**
  * Postage-size to-dos (src/postagecheck.ts) can't be dismissed or simply ticked off: Re-check reads the listing on
@@ -138,7 +140,7 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const act = async (action: "done" | "dismiss" | "answer" | "claude" | "postage", body: object = {}) => {
+  const act = async (action: "done" | "dismiss" | "answer" | "claude" | "postage" | "retry", body: object = {}) => {
     setBusy(true);
     setError(null);
     try {
@@ -196,6 +198,11 @@ function TodoLabel({ t, i, owner, onDone, onSignedOut }: { t: Todo; i: number; o
             {t.kind === "claude" && (
               <motion.button whileTap={{ scale: 0.95 }} class="btn btn-primary" disabled={busy} onClick={() => act("claude")}>
                 <Icons.sparkles size={16} /> {busy ? "Starting" : "Let Claude draft it"}
+              </motion.button>
+            )}
+            {RETRYABLE.includes(t.code) && (
+              <motion.button whileTap={{ scale: 0.95 }} class="btn btn-primary" disabled={busy} onClick={() => act("retry")}>
+                {busy ? "Filing" : "Try again"}
               </motion.button>
             )}
             {t.kind === "you" && (
